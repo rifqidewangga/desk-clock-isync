@@ -37,6 +37,7 @@ Ticker ScreenUpdateTicker(DisplayClockTicker, 1000, 0, MILLIS);
 Ticker SyncRTCTicker(SyncRTC, 1000, 0, MILLIS);
 const int32_t UpperTimeDeltaThresholdToSyncS = 300; // Seconds
 const int32_t LowerTimeDeltaThresholdToSyncS = 10; // Seconds
+const uint32_t NtpToUnixEpochS = 2208988800UL; // Seconds from 1900-01-01 (NTP) to 1970-01-01 (Unix)
 
 void setup() {
     Serial.begin(115200);
@@ -101,6 +102,13 @@ void SyncRTC(){
     if (timeClient.update()){
         unsigned long epochTime = timeClient.getEpochTime();
 
+        // A refused request comes back with timestamp 0 (1900-01-01), which would show up as 2036-02-07
+        uint32_t secondsSince1900 = epochTime - utcOffsetInSeconds + NtpToUnixEpochS;
+        if (secondsSince1900 < 60){
+            Serial.println("Internet time reply was empty, skipping RTC sync\n");
+            return;
+        }
+
         DateTime internetTime(epochTime);
         Serial.print("Internet Time: ");
         Serial.println(GetDateTimeString(internetTime));
@@ -108,7 +116,15 @@ void SyncRTC(){
         Serial.print("RTC Time: ");
         Serial.println(GetDateTimeString(RTC.now()));
 
-        // Only sync if the time discrepancy is less than 600 seconds. 
+        // The RTC time is meaningless after its battery died, so take the internet time whatever the delta.
+        // adjust() also clears the lost power flag.
+        if (RTC.lostPower()){
+            RTC.adjust(internetTime);
+            Serial.println("RTC lost power, set from internet time\n");
+            return;
+        }
+
+        // Only sync if the time discrepancy is less than 300 seconds.
         // Keep RTC as primary time keeper and only sync if the time delta is reasonable.
         // Don't assume internet time always correct
         int32_t deltaTimeSAbs = internetTime.unixtime() - RTC.now().unixtime();
