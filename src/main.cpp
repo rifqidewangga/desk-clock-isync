@@ -20,7 +20,8 @@ DateTime TimeNowRTC;
 const long timeZoneUTC = 7; // UTC +7
 const long utcOffsetInSeconds = 3600 * timeZoneUTC;
 WiFiUDP ntpUDP;
-NTPClient timeClient(ntpUDP, "pool.ntp.org", utcOffsetInSeconds);
+const unsigned long ntpUpdateIntervalMs = 3600UL * 1000UL; // Hourly, servers may refuse frequent requests
+NTPClient timeClient(ntpUDP, "time.google.com", utcOffsetInSeconds, ntpUpdateIntervalMs);
 
 // Time Management
 void DisplayClockTicker() {
@@ -58,8 +59,7 @@ void setup() {
 
     WiFiSetup(WIFI_MANAGER_TIMEOUT_S);
 
-    timeClient.begin();
-    timeClient.update();
+    timeClient.begin(); // First update happens in SyncRTC, so the RTC is checked right after startup
 
     AdjustMax72XXBrightness(TimeNowRTC);
     DisplayDate(TimeNowRTC);
