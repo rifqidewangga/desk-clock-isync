@@ -24,12 +24,22 @@ bool internetTimeUsable = false;
 Sync syncState = Sync::None;
 uint32_t syncedAtSeconds = 0;
 
+bool chipAnswers() {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        Wire.beginTransmission(kChipAddress);
+        if (Wire.endTransmission() == 0) return true;
+        // If a restart interrupts the chip while it sends, it keeps holding the data wire, and nobody can use it any more.
+        // This lets it finish.
+        Wire.status();
+    }
+    return false;
+}
+
 void readChip() {
     readAt = millis();
     const Chip before = chipState;
     // RTClib does not report a failed read, and then returns a random time.
-    Wire.beginTransmission(kChipAddress);
-    if (Wire.endTransmission() != 0) {
+    if (!chipAnswers()) {
         chipState = Chip::NotFound;
     } else {
         const DateTime time = rtc.now();

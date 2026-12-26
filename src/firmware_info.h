@@ -3,7 +3,7 @@
 #include "build_info.h"  // written by scripts/embed_page.py
 
 // The version number of this firmware. Raise it for every release.
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.1.1"
 
 namespace firmware {
 
