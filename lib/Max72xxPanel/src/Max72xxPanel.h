@@ -87,6 +87,14 @@ public:
   void shutdown(boolean status);
 
   /*
+   * Send the basic setup to the displays again. They lose it, and switch
+   * themselves off, when their power drops for a moment. Brightness and
+   * pixels are lost too: use setIntensity() and write() after this.
+   * (Not in the original library.)
+   */
+  void configure();
+
+  /*
    * Set the brightness of the display.
    * Paramaters:
    * intensity	the brightness of the display. (0..15)

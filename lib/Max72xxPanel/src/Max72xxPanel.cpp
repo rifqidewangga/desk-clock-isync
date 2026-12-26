@@ -59,6 +59,13 @@ Max72xxPanel::Max72xxPanel(byte csPin, byte hDisplays, byte vDisplays) : Adafrui
   // Clear the screen
   fillScreen(0);
 
+  configure();
+
+  // Set the brightness to a medium value
+  setIntensity(7);
+}
+
+void Max72xxPanel::configure() {
   // Make sure we are not in test mode
   spiTransfer(OP_DISPLAYTEST, 0);
 
@@ -70,9 +77,6 @@ Max72xxPanel::Max72xxPanel(byte csPin, byte hDisplays, byte vDisplays) : Adafrui
 
   // Enable display
   shutdown(false);
-
-  // Set the brightness to a medium value
-  setIntensity(7);
 }
 
 void Max72xxPanel::setPosition(byte display, byte x, byte y) {

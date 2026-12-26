@@ -17,6 +17,8 @@ constexpr int kLetterWidth = 6;  // with the space after it
 constexpr uint32_t kStepMs = 50;
 constexpr uint32_t kRedrawMs = 100;
 constexpr uint32_t kSetupMessageEveryMs = 10000;
+// The display switches itself off if its power drops for a moment, for example when the LED strip turns on.
+constexpr uint32_t kConfigureMs = 1000;
 
 // Created on first use and not before setup(), because the constructor already talks to the display.
 Max72xxPanel& matrix() {
@@ -47,6 +49,10 @@ void Display::begin() {
 
 void Display::loop() {
     const uint32_t now = millis();
+    if (now - configuredAt_ >= kConfigureMs) {
+        configuredAt_ = now;
+        matrix().configure();
+    }
     if (message_.isEmpty()) {
         message_ = nextMessage();
         position_ = 0;

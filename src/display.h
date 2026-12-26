@@ -29,6 +29,7 @@ private:
     uint32_t steppedAt_ = 0;
     uint32_t messageEndedAt_ = 0;
     uint32_t drawnAt_ = 0;
+    uint32_t configuredAt_ = 0;
     bool setupShown_ = false;
     bool dateShown_ = false;
     bool addressShown_ = false;
