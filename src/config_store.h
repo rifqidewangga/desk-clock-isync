@@ -12,6 +12,7 @@ struct Settings {
     String adminPassword;
     brightness::Plan brightness;
     led_effects::Look strip;
+    int utcOffset = 7 * 60;  // the time zone, in minutes ahead of UTC
 
     bool configured() const { return !ssid.isEmpty(); }
 };
@@ -30,6 +31,7 @@ public:
     bool saveHostname(const String& hostname);
     bool saveBrightness(const brightness::Plan& plan);
     bool saveStrip(const led_effects::Look& look);
+    bool saveUtcOffset(int minutes);
 
     void factoryReset();
 

@@ -28,7 +28,8 @@ Settings are saved only after the connection works. The setup hotspot is open un
   shows your choice for 10 seconds, also while the strip is off. Bright colors such as white are limited to the power that warm white needs
   at 100%, so the power supply does not have to deliver more.
 - Nothing is kept until you press Save.
-- **Settings:** Wi-Fi, firmware version, state of the clock chip and the internet time, device name, admin password, erase everything.
+- **Settings:** Wi-Fi, firmware version, state of the clock chip and the internet time, time zone, device name, admin password, erase
+  everything.
 
 ## Wi-Fi problems
 
@@ -46,8 +47,7 @@ The time never depends on Wi-Fi: the clock chip keeps it.
 - A difference of 5 minutes or more is refused, because the internet can be wrong too. Settings then shows both times, and
   a button to use the internet time.
 - If the chip has lost its time (empty battery), the display shows `--:--` until the internet has given it.
-- All times are Western Indonesia Time (`kUtcOffsetSeconds` in `src/local_clock.h`). After changing this, press "Use
-  internet time" in Settings, because the clock chip still has the old local time.
+- Settings has the time zone, as the difference from UTC. It starts as UTC+7. Summer time is not automatic.
 
 ## Wiring
 

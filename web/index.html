@@ -227,6 +227,15 @@
         </div>
         <p id="refused-result" style="margin: 1rem 0 0" role="status" hidden></p>
       </div>
+      <form class="card" id="zone-form">
+        <h2>Time zone</h2>
+        <label class="field">Difference from UTC
+          <small>Summer time is not automatic. If you have it, change this twice a year.</small>
+          <select id="utc-offset"></select>
+        </label>
+        <p id="zone-result" role="status" hidden></p>
+        <button>Save time zone</button>
+      </form>
       <form class="card" id="name-form">
         <h2>Device name</h2>
         <label class="field"><span id="name-label">Address on your network</span>
@@ -641,6 +650,31 @@ $("strip-form").onsubmit = async (event) => {
 
 /* ---- Settings ---- */
 
+// In minutes. All full hours, and the others that are in use somewhere.
+const UTC_OFFSETS = [-570, -210, -150, 210, 270, 330, 345, 390, 525, 570, 630, 765, 825];
+for (let hour = -12; hour <= 14; hour++) UTC_OFFSETS.push(hour * 60);
+
+function drawUtcOffsets(current) {
+  const all = [...new Set([...UTC_OFFSETS, current])].sort((a, b) => a - b);
+  $("utc-offset").replaceChildren(...all.map((offset) => {
+    const size = Math.abs(offset), minutes = size % 60;
+    return element("option", { value: offset, textContent: `UTC${offset < 0 ? "-" : "+"}${Math.floor(size / 60)}${minutes ? `:${minutes}` : ""}` });
+  }));
+  $("utc-offset").value = current;
+}
+
+$("zone-form").onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    await api("POST", "/api/settings", { utcOffset: Number($("utc-offset").value) });
+    state = await api("GET", "/api/state");
+    drawStatus();
+    showMessage($("zone-result"), state.time ? `Saved. It is ${state.time.slice(11, 16)} on the clock.` : "Saved.", false);
+  } catch (error) {
+    showMessage($("zone-result"), error.message);
+  }
+};
+
 // "2026-12-26T18:00:00" as "26 Dec 18:00". It is the clock's local time, wherever the browser is.
 function moment(text, year) {
   const day = new Date(text.slice(0, 10) + "T00:00:00Z");
@@ -655,7 +689,9 @@ async function refreshSettings() {
   }
   if (!state.authorized) return show("login");
   showMessage($("refused-result"), "");
+  showMessage($("zone-result"), "");
   drawStatus();
+  drawUtcOffsets(state.utcOffset);
   $("hostname").value = state.hostname;
   previewName();
 }
@@ -690,7 +726,7 @@ $("use-internet-time").onclick = async () => {
   } catch (error) {
     showMessage($("refused-result"), error.message);
   }
-  // Not refreshSettings(), which would undo a device name that is not saved yet.
+  // Not refreshSettings(), which would undo what is not saved yet.
   try {
     state = await api("GET", "/api/state");
     if (state.authorized) drawStatus();

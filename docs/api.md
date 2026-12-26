@@ -8,7 +8,7 @@ admin password as its Wi-Fi password.
 
 | Request | Sign-in | Purpose |
 | --- | --- | --- |
-| `GET /api/state` | no | `mode` (`setup`, `online`, `recovery`), `authorized`, `hostname`, `device`, `version`, `build`. Signed in also `ssid`, `ip`, `rssi`, `uptime` (seconds), `time`, `clockChip` (`ok`, `not set`, `not found`), `timeSync` (`none`, `done`, `refused`), `syncedAt`, and `internetTime` while it is refused |
+| `GET /api/state` | no | `mode` (`setup`, `online`, `recovery`), `authorized`, `hostname`, `device`, `version`, `build`. Signed in also `ssid`, `ip`, `rssi`, `uptime` (seconds), `time`, `clockChip` (`ok`, `not set`, `not found`), `timeSync` (`none`, `done`, `refused`), `syncedAt`, `internetTime` while it is refused, `utcOffset` |
 | `POST /api/login` | no | `{"password"}`, sets the cookie |
 | `POST /api/logout` | no | Ends this session |
 | `GET /api/brightness` | yes | The brightness, see below, with `now` (`day` or `night`) and `time` |
@@ -22,10 +22,11 @@ admin password as its Wi-Fi password.
 | `POST /api/join` | yes | `{"ssid", "password", "adminPassword"}`. Saved only if it works. The admin password is only used in the first setup |
 | `GET /api/join` | no | `state` (`idle`, `connecting`, `connected`, `failed`), and `error` or `ip` and `hostname` |
 | `POST /api/internet-time` | yes | Sets the clock to the refused `internetTime`. Error 409 if there is none |
-| `POST /api/settings` | yes | `{"hostname"}`, or `{"currentPassword", "newPassword"}` for the admin password |
+| `POST /api/settings` | yes | `{"hostname"}`, `{"utcOffset"}`, or `{"currentPassword", "newPassword"}` for the admin password |
 | `POST /api/factory-reset` | yes | Erases all settings and restarts |
 
 Moments such as `time` are local time, for example `2026-12-26T18:00:00`. They are left out while they are not known.
+`utcOffset` is the time zone in minutes ahead of UTC, from -720 to 840 in steps of 15. UTC+7 is 420.
 
 ## Brightness
 

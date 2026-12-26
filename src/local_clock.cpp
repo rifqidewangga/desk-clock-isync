@@ -13,16 +13,21 @@ namespace {
 
 constexpr uint8_t kChipAddress = 0x68;
 constexpr uint32_t kReadMs = 250;
+// The chip always holds UTC+7, whatever time zone the user has chosen, because the clocks that are in use were set like that.
+constexpr int32_t kChipOffsetSeconds = 7 * 3600;
 
 RTC_DS3231 rtc;
 Chip chipState = Chip::NotFound;
-uint32_t chipTime = 0;  // local time, because the chip has always been set to local time
+uint32_t chipUtc = 0;
 uint32_t readAt = 0;
 
 bool syncArrived = false;
 bool internetTimeUsable = false;
 Sync syncState = Sync::None;
-uint32_t syncedAtSeconds = 0;
+uint32_t syncedAtUtc = 0;
+int32_t offsetSeconds = 0;
+
+uint32_t utcNow() { return chipState == Chip::Working ? chipUtc : uint32_t(time(nullptr)); }
 
 bool chipAnswers() {
     for (int attempt = 0; attempt < 2; attempt++) {
@@ -44,7 +49,7 @@ void readChip() {
     } else {
         const DateTime time = rtc.now();
         chipState = !rtc.lostPower() && time.isValid() ? Chip::Working : Chip::NotSet;
-        if (chipState == Chip::Working) chipTime = time.unixtime();
+        if (chipState == Chip::Working) chipUtc = time.unixtime() - kChipOffsetSeconds;
     }
     if (chipState == before) return;
     Serial.println(chipState == Chip::Working  ? "Clock chip works"
@@ -54,21 +59,21 @@ void readChip() {
 
 void setChip(uint32_t utc) {
     if (chipState == Chip::NotFound) return;
-    rtc.adjust(DateTime(utc + kUtcOffsetSeconds));  // also clears the "lost power" flag
+    rtc.adjust(DateTime(utc + kChipOffsetSeconds));  // also clears the "lost power" flag
     readChip();
 }
 
 void finishSync(const char* result) {
     internetTimeUsable = true;
     syncState = Sync::Done;
-    syncedAtSeconds = now();
+    syncedAtUtc = utcNow();
     Serial.printf("Internet time %s: %s\n", result, isoText(now()).c_str());
 }
 
 void useInternetTime() {
     const uint32_t utc = uint32_t(time(nullptr));
     readChip();
-    const auto verdict = time_check::judge(chipState == Chip::Working, chipTime - kUtcOffsetSeconds, utc);
+    const auto verdict = time_check::judge(chipState == Chip::Working, chipUtc, utc);
     switch (verdict) {
         case time_check::Verdict::Empty:
             Serial.println("Error: The time server did not give a time");
@@ -77,8 +82,7 @@ void useInternetTime() {
             return;
         case time_check::Verdict::Refused:
             syncState = Sync::Refused;
-            Serial.printf("Error: Internet time refused, the clock chip is %d seconds ahead of it\n",
-                          int(chipTime - kUtcOffsetSeconds - utc));
+            Serial.printf("Error: Internet time refused, the clock chip is %d seconds ahead of it\n", int(chipUtc - utc));
             return;
         case time_check::Verdict::Correct:
             setChip(utc);
@@ -115,9 +119,11 @@ void loop() {
     }
 }
 
+void setUtcOffset(int minutes) { offsetSeconds = minutes * 60; }
+
 bool known() { return chipState == Chip::Working || internetTimeUsable; }
 
-uint32_t now() { return chipState == Chip::Working ? chipTime : uint32_t(time(nullptr)) + kUtcOffsetSeconds; }
+uint32_t now() { return utcNow() + offsetSeconds; }
 
 String isoText(uint32_t seconds) {
     const time_t value = seconds;
@@ -130,18 +136,18 @@ String isoText(uint32_t seconds) {
 
 Chip chip() { return chipState; }
 Sync lastSync() { return syncState; }
-uint32_t syncedAt() { return syncedAtSeconds; }
+uint32_t syncedAt() { return syncedAtUtc ? syncedAtUtc + offsetSeconds : 0; }
 
 // The system clock holds the last answer of the internet and keeps counting, also if that answer was refused.
-uint32_t refusedTime() { return syncState == Sync::Refused ? uint32_t(time(nullptr)) + kUtcOffsetSeconds : 0; }
+uint32_t refusedTime() { return syncState == Sync::Refused ? uint32_t(time(nullptr)) + offsetSeconds : 0; }
 
 bool useRefusedTime() {
     loop();  // an answer that has just arrived replaces the refused one
-    const uint32_t wanted = refusedTime();
-    if (!wanted) return false;
+    if (syncState != Sync::Refused) return false;
+    const uint32_t wanted = uint32_t(time(nullptr));
     readChip();
-    setChip(wanted - kUtcOffsetSeconds);
-    if (now() - wanted > 2) {
+    setChip(wanted);
+    if (utcNow() - wanted > 2) {
         Serial.println("Error: The clock chip did not take the new time");
         return false;
     }

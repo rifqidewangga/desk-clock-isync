@@ -1,6 +1,7 @@
 #include "web_ui.h"
 
 #include <algorithm>
+#include <climits>
 
 #include "brightness_json.h"
 #include "firmware_info.h"
@@ -231,6 +232,7 @@ void WebUi::getState() {
     if (allowed) {
         out["ssid"] = settings.ssid;
         out["uptime"] = uint32_t(micros64() / 1000000);
+        out["utcOffset"] = settings.utcOffset;
         // Moments are local time as text. They are missing while they are not known.
         if (local_clock::known()) out["time"] = local_clock::isoText(local_clock::now());
         out["clockChip"] = describe(local_clock::chip());
@@ -306,10 +308,15 @@ void WebUi::postSettings() {
     // Check everything first, so a request is never half applied.
     const bool hasHostname = body["hostname"].is<const char*>();
     const bool hasPassword = body["newPassword"].is<const char*>();
+    const bool hasUtcOffset = !body["utcOffset"].isNull();
     const String hostname = body["hostname"] | "";
     const String newPassword = body["newPassword"] | "";
+    const int utcOffset = body["utcOffset"] | INT_MAX;
     if (hasHostname && !isValidHostname(hostname)) {
         return sendError(400, "Use 1 to 31 lowercase letters, digits or hyphens for the device name.");
+    }
+    if (hasUtcOffset && !local_clock::isUtcOffset(utcOffset)) {
+        return sendError(400, "The time zone goes from UTC-12 to UTC+14, in minutes and in steps of 15.");
     }
     if (hasPassword) {
         if (!isValidPassphrase(newPassword)) {
@@ -322,6 +329,10 @@ void WebUi::postSettings() {
     if (hasHostname && hostname != store_.settings().hostname) {
         if (!store_.saveHostname(hostname)) return sendError(500, "Could not save to flash.");
         if (connectivity_.online()) connectivity_.restartMdns();
+    }
+    if (hasUtcOffset) {
+        if (!store_.saveUtcOffset(utcOffset)) return sendError(500, "Could not save to flash.");
+        local_clock::setUtcOffset(utcOffset);
     }
     if (hasPassword) {
         if (!store_.saveAdminPassword(newPassword)) return sendError(500, "Could not save to flash.");

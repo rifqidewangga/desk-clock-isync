@@ -52,6 +52,7 @@ void setup() {
     pinMode(pins::kFlashButton, INPUT_PULLUP);
     store.begin();
     display.begin();
+    local_clock::setUtcOffset(store.settings().utcOffset);
     local_clock::begin();
     connectivity.begin();
     webUi.begin();

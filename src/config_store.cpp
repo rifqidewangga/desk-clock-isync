@@ -4,6 +4,7 @@
 #include <LittleFS.h>
 
 #include "brightness_json.h"
+#include "local_clock.h"
 #include "strip_json.h"
 
 namespace {
@@ -28,6 +29,8 @@ void ConfigStore::begin() {
     if (brightness::read(doc["brightness"], plan)) settings_.brightness = plan;
     led_effects::Look look;
     if (led_effects::read(doc["strip"], look)) settings_.strip = look;
+    const int utcOffset = doc["utcOffset"] | settings_.utcOffset;
+    if (local_clock::isUtcOffset(utcOffset)) settings_.utcOffset = utcOffset;
 }
 
 bool ConfigStore::save(const Settings& next) {
@@ -38,6 +41,7 @@ bool ConfigStore::save(const Settings& next) {
     doc["adminPassword"] = next.adminPassword;
     brightness::write(doc["brightness"].to<JsonObject>(), next.brightness);
     led_effects::write(doc["strip"].to<JsonObject>(), next.strip);
+    doc["utcOffset"] = next.utcOffset;
 
     File file = LittleFS.open(kNewFile, "w");
     const bool written = file && !doc.overflowed() && serializeJson(doc, file) == measureJson(doc);
@@ -79,6 +83,12 @@ bool ConfigStore::saveBrightness(const brightness::Plan& plan) {
 bool ConfigStore::saveStrip(const led_effects::Look& look) {
     Settings next = settings_;
     next.strip = look;
+    return save(next);
+}
+
+bool ConfigStore::saveUtcOffset(int minutes) {
+    Settings next = settings_;
+    next.utcOffset = minutes;
     return save(next);
 }
 

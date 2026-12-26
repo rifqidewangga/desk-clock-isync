@@ -6,7 +6,7 @@
 // Nothing here waits for the internet.
 namespace local_clock {
 
-constexpr int32_t kUtcOffsetSeconds = 7 * 3600;  // Western Indonesia Time (WIB), no summer time
+constexpr bool isUtcOffset(int minutes) { return minutes >= -12 * 60 && minutes <= 14 * 60 && minutes % 15 == 0; }
 
 enum class Chip : uint8_t {
     NotFound,
@@ -22,6 +22,9 @@ enum class Sync : uint8_t {
 
 void begin();
 void loop();
+
+// The time zone, in minutes ahead of UTC. Can be changed at any time.
+void setUtcOffset(int minutes);
 
 // Without a working chip, the time is only known once the internet has given it.
 bool known();

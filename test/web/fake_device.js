@@ -23,6 +23,7 @@ class FakeDevice {
   timeSync = "done";            // "none", "done" or "refused"
   syncedAt = "2026-12-26T08:12:30";
   internetTime = "2026-12-26T09:41:07"; // only sent while timeSync is "refused"
+  utcOffset = 420;
   plan = { day: { display: 6, strip: 0 }, night: { display: 1, strip: 100 }, nightFrom: 18, nightTo: 6 };
   previews = [];
   strip = { effect: "steady", color: "#ffc946", speed: 5 };
@@ -73,7 +74,7 @@ class FakeDevice {
         return reply(200, {
           mode: this.mode, authorized: signedIn, hostname: this.hostname, device: "DeskClock-BA77",
           version: "1.0.0", build: "11".repeat(6),
-          ...(signedIn && { ssid: this.ssid, uptime: 93784, clockChip: this.clockChip, timeSync: this.timeSync }),
+          ...(signedIn && { ssid: this.ssid, uptime: 93784, clockChip: this.clockChip, timeSync: this.timeSync, utcOffset: this.utcOffset }),
           ...(signedIn && this.time && { time: this.time }),
           ...(signedIn && this.syncedAt && { syncedAt: this.syncedAt }),
           ...(signedIn && this.timeSync === "refused" && { internetTime: this.internetTime }),
@@ -129,6 +130,8 @@ class FakeDevice {
         return ok();
       case "POST /api/settings":
         if (body.newPassword && body.currentPassword !== this.adminPassword) return refuse(403, "The current password is wrong.");
+        if (body.utcOffset !== undefined && this.saveError) return refuse(500, this.saveError);
+        if (body.utcOffset !== undefined) this.utcOffset = body.utcOffset;
         if (body.hostname) this.hostname = body.hostname;
         if (body.newPassword) this.adminPassword = body.newPassword;
         return ok();

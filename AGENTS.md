@@ -30,8 +30,8 @@ ends in `BA77`, the feeder's in `C062`. `pio run -t upload` keeps the settings, 
   waiting stops the clock and the web page. WiFiManager and NTPClient were removed for this reason: do not bring them back.
 - Never leave the radio in access point mode only. The first version did when the router was slow to start, and stayed offline until a
   restart.
-- The clock chip holds local time (UTC+7), not UTC. Changing that makes every clock 7 hours wrong, until its
-  user presses "Use internet time".
+- The clock chip always holds UTC+7, whatever time zone the user has chosen. Changing that makes every clock 7 hours wrong, until its user
+  presses "Use internet time". Outside `src/local_clock.cpp`, every time is local time in the chosen zone.
 - Use `local_clock`, not RTClib directly. RTClib returns a random time if the chip does not answer.
 - Do not use `pool.ntp.org`: on the network of this clock its answers were empty. An empty answer looks like 2036-02-07.
 - D3 (GPIO0) is the LED strip and the FLASH button. The button can only be read before `LedStrip::begin()`, and the clock does not start

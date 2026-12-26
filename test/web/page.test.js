@@ -277,6 +277,32 @@ describe("web page", { concurrency: 6 }, () => {
     await screen.until(() => document.querySelector("#refused").hidden);
   });
 
+  pageTest("choosing the time zone", {}, async (screen, device) => {
+    const chosen = () => screen.page.$eval("#utc-offset", (node) => node.selectedOptions[0].label);
+    await screen.openSettings();
+    await screen.untilCount("#utc-offset option", 40);
+    assert.equal(await chosen(), "UTC+7");
+    const labels = await screen.page.$$eval("#utc-offset option", (nodes) => nodes.map((node) => node.label));
+    assert.deepEqual([labels[0], ...labels.slice(11, 17), labels.at(-1)],
+      ["UTC-12", "UTC-3", "UTC-2:30", "UTC-2", "UTC-1", "UTC+0", "UTC+1", "UTC+14"]);
+    await screen.fitsWidth();
+
+    await screen.page.select("#utc-offset", "480");
+    device.saveError = "Could not save to flash.";
+    await screen.click("#zone-form button");
+    await screen.untilText("#zone-result", "Could not save");
+    assert.equal(device.utcOffset, 420);
+    Object.assign(device, { saveError: "", time: "2026-12-26T09:41:07" });
+    await screen.click("#zone-form button");
+    await screen.untilText("#zone-result", "It is 09:41 on the clock");
+    assert.equal(device.utcOffset, 480);
+    assert.equal((await about(screen))[2], "26 Dec 09:41");
+
+    device.utcOffset = 435;
+    await screen.page.evaluate(() => refreshSettings());
+    assert.equal(await chosen(), "UTC+7:15", "a value that a script has set");
+  });
+
   pageTest("changing settings", {}, async (screen, device) => {
     await screen.openSettings();
     await screen.fill("#hostname", "bedroom-clock");
