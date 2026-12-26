@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "brightness.h"
+#include "led_effects.h"
 
 struct Settings {
     String ssid;
@@ -10,6 +11,7 @@ struct Settings {
     String hostname = "desk-clock";
     String adminPassword;
     brightness::Plan brightness;
+    led_effects::Look strip;
 
     bool configured() const { return !ssid.isEmpty(); }
 };
@@ -27,6 +29,7 @@ public:
     bool saveAdminPassword(const String& password);
     bool saveHostname(const String& hostname);
     bool saveBrightness(const brightness::Plan& plan);
+    bool saveStrip(const led_effects::Look& look);
 
     void factoryReset();
 

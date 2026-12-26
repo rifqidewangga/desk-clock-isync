@@ -35,6 +35,9 @@ ends in `BA77`, the feeder's in `C062`. `pio run -t upload` keeps the settings, 
 - Do not use `pool.ntp.org`: on the network of this clock its answers were empty. An empty answer looks like 2036-02-07.
 - D3 (GPIO0) is the LED strip and the FLASH button. The button can only be read before `LedStrip::begin()`, and the clock does not start
   if this pin is low while it is switched on.
+- `lib/led_effects` gives the exact values for the LEDs. Do not use FastLED's brightness, correction or temperature: they round dim colors
+  down, and warm white became red. Keep the power limit in `render()` too: white at 100% would need almost twice the current of warm white.
+- A new effect needs its name in `lib/led_effects`, in `EFFECTS` in `web/index.html` and in `docs/api.md`.
 - Do not change `board_build.ldscript`: the settings would be erased.
 - Never ask for the admin or Wi-Fi password in a chat, and never put one in a file or on a command line. A backup of the flash contains
   both, so never commit one.

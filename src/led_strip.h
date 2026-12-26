@@ -4,7 +4,7 @@
 
 #include "lighting.h"
 
-// The 8 warm white LEDs (WS2812).
+// The 8 color LEDs (WS2812).
 class LedStrip {
 public:
     explicit LedStrip(const Lighting& lighting) : lighting_(lighting) {}
@@ -17,6 +17,7 @@ public:
 private:
     const Lighting& lighting_;
     bool started_ = false;
-    int shownPower_ = -1;
+    led_effects::Frame shown_ = {};
+    uint32_t drawnAt_ = 0;
     uint32_t shownAt_ = 0;
 };

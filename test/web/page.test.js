@@ -157,6 +157,63 @@ describe("web page", { concurrency: 6 }, () => {
     await screen.see("#no-night");
   });
 
+  const until = async (condition) => {   // for the fake device. screen.until() looks at the page
+    for (let i = 0; i < 150 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  const chooseEffect = (screen, effect) => screen.click(`#effects input[value=${effect}]`);
+
+  pageTest("color and effect of the LED strip", {}, async (screen, device) => {
+    await brightnessLoaded(screen);
+    assert.equal(await screen.value("#effects input:checked"), "steady");
+    assert.equal(await screen.value("#colors [aria-pressed=true]"), "#ffc946");
+    assert.match(await screen.text("#strip-note"), /off by day/);
+    assert.equal(await screen.count("#save-strip:disabled"), 1, "nothing to save yet");
+    const shown = (selector) => screen.page.$eval(selector, (node) => node.offsetParent !== null);
+    assert.deepEqual([await shown("#color-field"), await shown("#speed-field")], [true, false], "steady has no speed");
+
+    await screen.click("#colors [title=Blue]");
+    await until(() => device.stripPreviews.length);
+    assert.deepEqual(device.stripPreviews.at(-1), { effect: "steady", color: "#0000ff", speed: 5 }, "the clock shows it at once");
+    await chooseEffect(screen, "rainbow");
+    assert.deepEqual([await shown("#color-field"), await shown("#speed-field")], [false, true], "the rainbow has its own colors");
+    await chooseEffect(screen, "breathe");
+    assert.deepEqual([await shown("#color-field"), await shown("#speed-field")], [true, true]);
+    await screen.slide("#strip-speed", "ArrowRight", 3);
+    assert.equal(await screen.text("#strip-speed-text"), "8 of 10");
+    await screen.page.$eval("#strip-color", (node) => {   // the color picker itself is a part of the browser
+      node.value = "#123abc";
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    assert.equal(await screen.count("#colors [aria-pressed=true]"), 0);
+    const wanted = { effect: "breathe", color: "#123abc", speed: 8 };
+    await until(() => device.stripPreviews.at(-1).color === "#123abc");
+    assert.deepEqual(device.stripPreviews.at(-1), wanted);
+    assert.ok(!device.requests.includes("POST /api/strip"), "not saved before it is asked for");
+    assert.equal(await screen.count("#save-brightness:disabled"), 1, "the brightness has not changed");
+
+    await screen.page.evaluate(() => refreshBrightness());
+    assert.equal(await screen.value("#effects input:checked"), "breathe", "a refresh keeps what was entered");
+    await screen.fitsWidth();
+    device.saveError = "Could not save to flash.";
+    await screen.click("#save-strip");
+    await screen.untilText("#strip-result", "Could not save");
+    device.saveError = "";
+    await screen.click("#save-strip");
+    await screen.untilText("#strip-result", "Saved.");
+    assert.deepEqual(device.strip, wanted);
+    assert.equal(await screen.count("#save-strip:disabled"), 1);
+
+    await chooseEffect(screen, "candle");
+    await screen.click("#undo-strip");
+    assert.equal(await screen.value("#effects input:checked"), "breathe");
+    await until(() => device.stripPreviews.at(-1).effect === "breathe" && device.stripPreviews.length > 5);
+    assert.deepEqual(device.stripPreviews.at(-1), wanted, "the clock goes back too");
+
+    await screen.slide("#day-strip", "ArrowRight", 1);
+    await screen.click("#save-brightness");
+    await screen.until(() => document.querySelector("#strip-note").hidden);
+  });
+
   pageTest("no answer from the device", {}, async (screen, device) => {
     await brightnessLoaded(screen);
     device.down = true;

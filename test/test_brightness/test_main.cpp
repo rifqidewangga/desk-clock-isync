@@ -28,19 +28,10 @@ void test_the_same_hour_twice_means_no_night() {
     }
 }
 
-void test_strip_power_covers_the_whole_range() {
-    TEST_ASSERT_EQUAL(0, stripPower(0));
-    TEST_ASSERT_EQUAL(1, stripPower(1));  // on, however dim
-    TEST_ASSERT_EQUAL(63, stripPower(50));
-    TEST_ASSERT_EQUAL(255, stripPower(100));
-    for (int percent = 1; percent <= 100; percent++) TEST_ASSERT_TRUE(stripPower(percent) >= stripPower(percent - 1));
-}
-
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_night_goes_past_midnight);
     RUN_TEST(test_night_within_one_day);
     RUN_TEST(test_the_same_hour_twice_means_no_night);
-    RUN_TEST(test_strip_power_covers_the_whole_range);
     return UNITY_END();
 }

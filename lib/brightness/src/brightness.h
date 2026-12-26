@@ -23,7 +23,4 @@ struct Plan {
 
 bool isNight(const Plan& plan, uint8_t hour);
 
-// What the LED driver needs, 0 to 255. Not proportional, because eyes notice small differences in dim light much more.
-uint8_t stripPower(uint8_t percent);
-
 }  // namespace brightness

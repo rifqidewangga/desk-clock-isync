@@ -41,6 +41,9 @@ private:
     void getBrightness();
     void postBrightness();
     void postPreview();
+    void getStrip();
+    void postStrip();
+    void postStripPreview();
     void postSettings();
     void postFactoryReset();
     void handleUnknownPath();

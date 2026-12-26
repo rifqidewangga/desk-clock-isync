@@ -11,5 +11,5 @@ docker run --rm -v "$PWD:/p:ro" -w /p "${IMAGE:-rust:1-bookworm}" bash -ec '
       $(find lib/$1/src -name "*.cpp") /tmp/unity.o -o /tmp/$1 && /tmp/$1
   }
   jobs=""
-  for t in brightness time_check; do run $t & jobs="$jobs $!"; done
+  for t in brightness led_effects time_check; do run $t & jobs="$jobs $!"; done
   for job in $jobs; do wait $job; done'

@@ -14,6 +14,9 @@ admin password as its Wi-Fi password.
 | `GET /api/brightness` | yes | The brightness, see below, with `now` (`day` or `night`) and `time` |
 | `POST /api/brightness` | yes | Saves the brightness. What is left out stays the same |
 | `POST /api/brightness/preview` | yes | `{"display", "strip"}`, shown for 5 seconds and not saved |
+| `GET /api/strip` | yes | The look of the LED strip, see below |
+| `POST /api/strip` | yes | Saves the look. What is left out stays the same |
+| `POST /api/strip/preview` | yes | The same fields, shown for 10 seconds and not saved. Also lights a strip that is off |
 | `GET /api/networks` | yes | `scanning`, and `networks` with `ssid`, `rssi`, `security` (`open`, `password`) |
 | `POST /api/networks/scan` | yes | Starts a new scan |
 | `POST /api/join` | yes | `{"ssid", "password", "adminPassword"}`. Saved only if it works. The admin password is only used in the first setup |
@@ -29,6 +32,14 @@ Moments such as `time` are local time, for example `2026-12-26T18:00:00`. They a
 
 - `display`: 0 (off) to 16. `strip`: 0 (off) to 100 percent.
 - `nightFrom`, `nightTo`: full hours, 0 to 23. The same hour twice means there is no night.
+
+## LED strip
+
+    {"effect": "steady", "color": "#ffc946", "speed": 5}
+
+- `effect`: `steady`, `breathe`, `cycle`, `rainbow`, `scanner`, `candle` or `sparkle`.
+- `color`: as on a screen. How dark it is does not matter, because the brightness is set above. `cycle` and `rainbow` do not use it.
+- `speed`: 1 to 10. `steady` does not use it.
 
 ## Example
 

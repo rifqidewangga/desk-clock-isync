@@ -48,7 +48,7 @@
   label.field { display: block; margin-bottom: 1rem; font-weight: 600; }
   label.field small { display: block; font-weight: 400; color: var(--muted); }
   label.check { display: flex; gap: .5rem; align-items: center; margin-bottom: 1rem; min-height: 1.75rem; }
-  input:not([type=checkbox], [type=range]), select { display: block; width: 100%; font: inherit; font-weight: 400; min-height: 2.75rem; margin-top: .3rem; padding: .4rem .7rem;
+  input:not([type=checkbox], [type=range], [type=radio], [type=color]), select { display: block; width: 100%; font: inherit; font-weight: 400; min-height: 2.75rem; margin-top: .3rem; padding: .4rem .7rem;
           border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); }
   input[type=checkbox] { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
 
@@ -67,6 +67,16 @@
   .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
   input[type=range] { display: block; width: 100%; height: 2.25rem; margin: 0; accent-color: var(--accent); }
   input[type=range]:focus-visible { outline-width: 2px; outline-offset: -3px; border-radius: 6px; }
+  .choices, .colors { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .choices label { position: relative; }
+  .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .choices span { display: flex; align-items: center; min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; }
+  .choices input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .choices input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .colors { gap: .7rem; margin-bottom: .9rem; }
+  .colors button { width: 2.75rem; padding: 0; border-radius: 50%; }
+  .colors button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input[type=color] { width: 4rem; height: 2.75rem; padding: .2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--field); cursor: pointer; }
   .hours { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
   .spinner { width: 2rem; height: 2rem; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 1rem; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -84,7 +94,7 @@
   <header>
     <strong>Desk Clock</strong>
     <nav class="row" id="nav" hidden>
-      <button class="plain" data-go="brightness">Brightness</button>
+      <button class="plain" data-go="brightness">Light</button>
       <button class="plain" data-go="settings">Settings</button>
     </nav>
   </header>
@@ -176,6 +186,27 @@
         <div class="row">
           <button class="primary" id="save-brightness" disabled>Save</button>
           <button type="button" class="plain" id="undo-brightness" hidden>Undo changes</button>
+        </div>
+      </form>
+      <form class="card" id="strip-form">
+        <h1>LED strip</h1>
+        <p class="muted" id="strip-note" hidden></p>
+        <fieldset>
+          <legend>Effect</legend>
+          <div class="choices" id="effects"></div>
+        </fieldset>
+        <fieldset id="color-field">
+          <legend>Color</legend>
+          <div class="colors" id="colors"></div>
+          <label class="row">Other color <input type="color" id="strip-color"></label>
+        </fieldset>
+        <label class="slider" id="speed-field"><span class="row between"><span>Speed</span><output id="strip-speed-text" aria-hidden="true"></output></span>
+          <input type="range" id="strip-speed" min="1" max="10" step="1"></label>
+        <p class="muted small">The clock shows your choice for 10 seconds.</p>
+        <p id="strip-result" role="status" hidden></p>
+        <div class="row">
+          <button class="primary" id="save-strip" disabled>Save</button>
+          <button type="button" class="plain" id="undo-strip" hidden>Undo changes</button>
         </div>
       </form>
     </section>
@@ -470,11 +501,16 @@ async function refreshBrightness() {
   clearTimeout(brightnessTimer);
   try {
     const { day, night, nightFrom, nightTo, now, time } = await api("GET", "/api/brightness");
+    const strip = await api("GET", "/api/strip");
     // Changes that are not saved yet stay in the form.
     const untouched = !planChanged();
     saved = { day: { display: day.display, strip: day.strip }, night: { display: night.display, strip: night.strip }, nightFrom, nightTo };
     if (untouched) fillForm();
     else drawForm();
+    const stripUntouched = !stripChanged();
+    savedStrip = { effect: strip.effect, color: strip.color, speed: strip.speed };
+    if (stripUntouched) fillStrip();
+    else drawStrip();
     $("now").textContent = time ? `It is ${time.slice(11, 16)} on the clock, so the ${now} brightness is in use.`
       : "The clock does not know the time yet, so the day brightness is in use.";
     $("offline").hidden = true;
@@ -487,24 +523,27 @@ async function refreshBrightness() {
 document.addEventListener("visibilitychange", () => { if (view === "brightness" && !document.hidden) refreshBrightness(); });
 
 // Sends one request at a time, and skips the values in between if the slider moves faster than the device answers.
-let previewWanted = null, previewBusy = false;
-async function preview(level) {
-  previewWanted = level;
-  if (previewBusy) return;
-  previewBusy = true;
-  while (previewWanted) {
-    const next = previewWanted;
-    previewWanted = null;
-    await api("POST", "/api/brightness/preview", next).catch(() => {});
-    await sleep(100);
-  }
-  previewBusy = false;
+function previewer(path) {
+  let wanted = null, busy = false;
+  return async (values) => {
+    wanted = values;
+    if (busy) return;
+    busy = true;
+    while (wanted) {
+      const next = wanted;
+      wanted = null;
+      await api("POST", path, next).catch(() => {});
+      await sleep(100);
+    }
+    busy = false;
+  };
 }
+const previewLevel = previewer("/api/brightness/preview"), previewStrip = previewer("/api/strip/preview");
 
 $("brightness-form").oninput = (event) => {
   showMessage($("brightness-result"), "");
   drawForm();
-  if (event.target.type === "range") preview(formLevel(event.target.id.split("-")[0]));
+  if (event.target.type === "range") previewLevel(formLevel(event.target.id.split("-")[0]));
 };
 
 $("undo-brightness").onclick = () => {
@@ -519,9 +558,79 @@ $("brightness-form").onsubmit = async (event) => {
     await api("POST", "/api/brightness", plan);
     saved = plan;
     drawForm();
+    drawStrip();
     showMessage($("brightness-result"), "Saved.", false);
   } catch (error) {
     showMessage($("brightness-result"), error.message);
+  }
+};
+
+/* ---- LED strip ---- */
+
+const EFFECTS = { steady: "Steady", breathe: "Breathe", cycle: "Color cycle", rainbow: "Rainbow", scanner: "Scanner", candle: "Candle", sparkle: "Sparkle" };
+const COLORS = {
+  "#ffc946": "Warm white", "#ffffff": "White", "#ff0000": "Red", "#ff7a00": "Orange", "#ffd500": "Yellow",
+  "#00ff00": "Green", "#00e5ff": "Turquoise", "#0000ff": "Blue", "#8000ff": "Purple", "#ff0090": "Pink",
+};
+let savedStrip = null;    // on the device: {effect, color, speed}
+
+$("effects").append(...Object.entries(EFFECTS).map(([value, name]) =>
+  element("label", {}, element("input", { type: "radio", name: "effect", value }), element("span", { textContent: name }))));
+$("colors").append(...Object.entries(COLORS).map(([color, name]) => {
+  const button = element("button", { type: "button", title: name, value: color, onclick: () => {
+    $("strip-color").value = color;
+    stripEdited();
+  } });
+  button.style.background = color;
+  button.setAttribute("aria-label", name);
+  return button;
+}));
+
+const formStrip = () => ({ effect: $("strip-form").elements.effect.value, color: $("strip-color").value, speed: Number($("strip-speed").value) });
+const stripChanged = () => savedStrip !== null && JSON.stringify(formStrip()) !== JSON.stringify(savedStrip);
+
+function fillStrip() {
+  $("strip-form").elements.effect.value = savedStrip.effect;
+  $("strip-color").value = savedStrip.color;
+  $("strip-speed").value = savedStrip.speed;
+  drawStrip();
+}
+
+function drawStrip() {
+  const { effect, color, speed } = formStrip();
+  $("color-field").hidden = ["cycle", "rainbow"].includes(effect);
+  $("speed-field").hidden = effect === "steady";
+  for (const button of $("colors").children) button.setAttribute("aria-pressed", button.value === color);
+  $("strip-speed-text").textContent = `${speed} of 10`;
+  const { day, night } = saved;
+  showMessage($("strip-note"), day.strip && night.strip ? "" : day.strip ? "The strip is off at night. Change that under Brightness."
+    : night.strip ? "The strip is off by day. Change that under Brightness." : "The strip is off. Raise its brightness to use it.", false);
+  $("save-strip").disabled = !stripChanged();
+  $("undo-strip").hidden = !stripChanged();
+}
+
+function stripEdited() {
+  showMessage($("strip-result"), "");
+  drawStrip();
+  previewStrip(formStrip());
+}
+$("strip-form").oninput = stripEdited;
+
+$("undo-strip").onclick = () => {
+  fillStrip();
+  stripEdited();
+};
+
+$("strip-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const look = formStrip();
+  try {
+    await api("POST", "/api/strip", look);
+    savedStrip = look;
+    drawStrip();
+    showMessage($("strip-result"), "Saved.", false);
+  } catch (error) {
+    showMessage($("strip-result"), error.message);
   }
 };
 
@@ -596,7 +705,7 @@ $("logout").onclick = async () => {
 };
 
 $("reset").onclick = () => confirmAction("Erase all settings?",
-  "This removes the Wi-Fi network, the admin password and the brightness. The device then starts its setup hotspot again.", "Erase everything", async () => {
+  "This removes the Wi-Fi network, the admin password, the brightness and the look of the LED strip. The device then starts its setup hotspot again.", "Erase everything", async () => {
     await api("POST", "/api/factory-reset");
     $("erased-device").textContent = state.device;
     show("erased");

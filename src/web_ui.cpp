@@ -5,6 +5,7 @@
 #include "brightness_json.h"
 #include "firmware_info.h"
 #include "local_clock.h"
+#include "strip_json.h"
 #include "web_page.h"
 
 namespace {
@@ -14,6 +15,7 @@ constexpr uint8_t kMaxFailedLogins = 5;
 constexpr uint32_t kLoginBlockMs = 30000;
 constexpr uint32_t kRestartDelayMs = 1000;
 constexpr const char* kWrongBrightness = "The display goes from 0 to 16, the LED strip from 0 to 100, and hours from 0 to 23.";
+constexpr const char* kWrongStrip = "Choose one of the effects, a color such as #ffc946, and a speed from 1 to 10.";
 
 // The admin password also protects the recovery hotspot, so it must be a valid WPA2 password.
 bool isValidPassphrase(const String& text) {
@@ -68,6 +70,9 @@ void WebUi::begin() {
     routeProtected("/api/brightness", HTTP_GET, &WebUi::getBrightness);
     routeProtected("/api/brightness", HTTP_POST, &WebUi::postBrightness);
     routeProtected("/api/brightness/preview", HTTP_POST, &WebUi::postPreview);
+    routeProtected("/api/strip", HTTP_GET, &WebUi::getStrip);
+    routeProtected("/api/strip", HTTP_POST, &WebUi::postStrip);
+    routeProtected("/api/strip/preview", HTTP_POST, &WebUi::postStripPreview);
     routeProtected("/api/settings", HTTP_POST, &WebUi::postSettings);
     routeProtected("/api/factory-reset", HTTP_POST, &WebUi::postFactoryReset);
     server_.onNotFound([this] { handleUnknownPath(); });
@@ -357,6 +362,33 @@ void WebUi::postPreview() {
     brightness::Level level = lighting_.level();
     if (!brightness::read(body.as<JsonVariantConst>(), level)) return sendError(400, kWrongBrightness);
     lighting_.preview(level);
+    sendOk();
+}
+
+// --- LED strip ------------------------------------------------------------------------------
+
+void WebUi::getStrip() {
+    JsonDocument out;
+    led_effects::write(out.to<JsonObject>(), store_.settings().strip);
+    sendJson(200, out);
+}
+
+void WebUi::postStrip() {
+    if (!store_.settings().configured()) return sendError(403, "Finish the setup first.");
+    JsonDocument body;
+    if (!readBody(body)) return;
+    led_effects::Look look = store_.settings().strip;
+    if (!led_effects::read(body.as<JsonVariantConst>(), look)) return sendError(400, kWrongStrip);
+    if (!store_.saveStrip(look)) return sendError(500, "Could not save to flash.");
+    sendOk();
+}
+
+void WebUi::postStripPreview() {
+    JsonDocument body;
+    if (!readBody(body)) return;
+    led_effects::Look look = lighting_.look();
+    if (!led_effects::read(body.as<JsonVariantConst>(), look)) return sendError(400, kWrongStrip);
+    lighting_.preview(look);
     sendOk();
 }
 

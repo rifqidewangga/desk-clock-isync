@@ -22,8 +22,12 @@ Settings are saved only after the connection works. The setup hotspot is open un
 
 ## Web page
 
-- **Brightness:** the display and the LED strip, each for day and night, and when the night starts and ends. Moving a slider shows the
-  result on the clock for 5 seconds. Nothing is kept until you press Save.
+- **Light, Brightness:** the display and the LED strip, each for day and night, and when the night starts and ends. Moving a slider shows
+  the result on the clock for 5 seconds.
+- **Light, LED strip:** the color, the effect (steady, breathe, color cycle, rainbow, scanner, candle, sparkle) and its speed. The clock
+  shows your choice for 10 seconds, also while the strip is off. Bright colors such as white are limited to the power that warm white needs
+  at 100%, so the power supply does not have to deliver more.
+- Nothing is kept until you press Save.
 - **Settings:** Wi-Fi, firmware version, state of the clock chip and the internet time, device name, admin password, erase everything.
 
 ## Wi-Fi problems
@@ -65,10 +69,11 @@ The page uses plain HTTP, and passwords are stored unencrypted in flash. Do not 
 | `src/web_ui.*` | Web server, sign-in and JSON API, described in `docs/api.md` |
 | `src/config_store.*` | Settings in flash (LittleFS) |
 | `src/local_clock.*` | Time, from the clock chip and the internet |
-| `src/lighting.*` | Chooses the brightness of this moment |
+| `src/lighting.*` | Chooses the brightness and the look of this moment, and previews |
 | `src/display.*`, `src/led_strip.*` | LED matrix and LED strip |
 | `src/firmware_info.h`, `src/pins.h` | Version number, wiring |
 | `lib/brightness/`, `lib/time_check/` | Rules for night and for time corrections, no Arduino code |
+| `lib/led_effects/` | Colors and effects of the LED strip, no Arduino code |
 | `lib/Max72xxPanel/` | Copy of the library for the LED matrix |
 | `include/ClockFontRD.h` | The big digits |
 | `web/index.html` | The web page |

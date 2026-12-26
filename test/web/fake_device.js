@@ -24,6 +24,8 @@ class FakeDevice {
   syncedAt = "2026-12-26T08:12:30";
   plan = { day: { display: 6, strip: 0 }, night: { display: 1, strip: 100 }, nightFrom: 18, nightTo: 6 };
   previews = [];
+  strip = { effect: "steady", color: "#ffc946", speed: 5 };
+  stripPreviews = [];
   saveError = "";
   join = { state: "idle" };
   networkRequests = 0;
@@ -107,6 +109,15 @@ class FakeDevice {
         return ok();
       case "POST /api/brightness/preview":
         this.previews.push(body);
+        return ok();
+      case "GET /api/strip":
+        return reply(200, this.strip);
+      case "POST /api/strip":
+        if (this.saveError) return refuse(500, this.saveError);
+        this.strip = body;
+        return ok();
+      case "POST /api/strip/preview":
+        this.stripPreviews.push(body);
         return ok();
       case "POST /api/settings":
         if (body.newPassword && body.currentPassword !== this.adminPassword) return refuse(403, "The current password is wrong.");

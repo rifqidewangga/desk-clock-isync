@@ -4,6 +4,7 @@
 #include <LittleFS.h>
 
 #include "brightness_json.h"
+#include "strip_json.h"
 
 namespace {
 constexpr const char* kFile = "/settings.json";
@@ -25,6 +26,8 @@ void ConfigStore::begin() {
     settings_.adminPassword = doc["adminPassword"] | "";
     brightness::Plan plan;
     if (brightness::read(doc["brightness"], plan)) settings_.brightness = plan;
+    led_effects::Look look;
+    if (led_effects::read(doc["strip"], look)) settings_.strip = look;
 }
 
 bool ConfigStore::save(const Settings& next) {
@@ -34,6 +37,7 @@ bool ConfigStore::save(const Settings& next) {
     doc["hostname"] = next.hostname;
     doc["adminPassword"] = next.adminPassword;
     brightness::write(doc["brightness"].to<JsonObject>(), next.brightness);
+    led_effects::write(doc["strip"].to<JsonObject>(), next.strip);
 
     File file = LittleFS.open(kNewFile, "w");
     const bool written = file && !doc.overflowed() && serializeJson(doc, file) == measureJson(doc);
@@ -69,6 +73,12 @@ bool ConfigStore::saveHostname(const String& hostname) {
 bool ConfigStore::saveBrightness(const brightness::Plan& plan) {
     Settings next = settings_;
     next.brightness = plan;
+    return save(next);
+}
+
+bool ConfigStore::saveStrip(const led_effects::Look& look) {
+    Settings next = settings_;
+    next.strip = look;
     return save(next);
 }
 
