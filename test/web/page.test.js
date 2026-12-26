@@ -1,0 +1,241 @@
+"use strict";
+// Opens web/index.html in Chrome and uses it like a person would, against fake_device.js.
+const assert = require("node:assert/strict");
+const { after, before, describe, test } = require("node:test");
+const puppeteer = require("puppeteer-core");
+const { FakeDevice } = require("./fake_device.js");
+
+let browser;
+
+before(async () => {
+  const chrome = process.env.CHROME;   // needed for Chromium, or Chrome in an unusual place
+  browser = await puppeteer.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
+});
+
+after(() => browser?.close());
+
+// Every test gets its own device and its own browser profile, so they can run at the same time.
+function pageTest(name, setUp, run) {
+  test(name, async () => {
+    const device = await new FakeDevice().start();
+    Object.assign(device, setUp);
+    const context = await browser.createBrowserContext();
+    try {
+      const page = await context.newPage();
+      const problems = [];
+      page.on("pageerror", (error) => problems.push(error.message));
+      page.setDefaultTimeout(15000);
+      await page.setViewport({ width: 390, height: 844 });
+      if (device.mode === "online" && device.session) await page.setCookie({ name: "dc_session", value: device.session, url: device.url });
+      await page.goto(device.url);
+      await run(new Screen(page), device);
+      assert.deepEqual(problems, [], "script errors");
+    } finally {
+      await context.close();
+      device.stop();
+    }
+  });
+}
+
+class Screen {
+  constructor(page) {
+    this.page = page;
+  }
+  see(selector) { return this.page.waitForSelector(selector, { visible: true }); }
+  until(condition, ...values) { return this.page.waitForFunction(condition, {}, ...values); }
+  click(selector) { return this.page.click(selector); }
+  text(selector) { return this.page.$eval(selector, (node) => node.textContent); }
+  value(selector) { return this.page.$eval(selector, (node) => node.value); }
+  count(selector) { return this.page.$$eval(selector, (nodes) => nodes.length); }
+  untilText(selector, part) {
+    return this.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  }
+  untilCount(selector, count) {
+    return this.until((s, n) => document.querySelectorAll(s).length === n, selector, count);
+  }
+  async fill(selector, text) {
+    await this.page.$eval(selector, (node) => { node.value = ""; });
+    await this.page.type(selector, text);
+  }
+  async openSettings() {
+    await this.see("#view-brightness");
+    await this.click("[data-go=settings]");
+    await this.until(() => document.querySelector("#about").children.length > 0);
+  }
+  // Presses an arrow key on a slider, like a person who uses the keyboard.
+  async slide(selector, key, times) {
+    await this.page.focus(selector);
+    for (let i = 0; i < times; i++) await this.page.keyboard.press(key);
+  }
+  async fitsWidth() {
+    assert.ok(await this.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways");
+  }
+}
+
+const brightnessLoaded = (screen) => screen.untilText("#now", "on the clock");
+
+describe("web page", { concurrency: 6 }, () => {
+  pageTest("first setup, from the hotspot to signing in", { mode: "setup", session: "", ssid: "" }, async (screen, device) => {
+    await screen.see("#view-wifi");
+    await screen.untilCount("#networks button", 4);
+    assert.equal(await screen.page.evaluate(() => window.attacked), undefined, "a network name must not run as code");
+
+    await screen.fill("#admin-password", "adminpass1");
+    await screen.click("#wifi-form .primary");
+    assert.match(await screen.text("#wifi-error"), /Choose a Wi-Fi network/);
+
+    await screen.click("#networks button");
+    await screen.fill("#wifi-password", "wrongwrong");
+    await screen.fitsWidth();
+    await screen.click("#wifi-form .primary");
+    await screen.see("#view-joining");
+    await screen.untilText("#wifi-error", "Check the Wi-Fi password");
+
+    await screen.see("#wifi-form");
+    await screen.fill("#wifi-password", "rightright");
+    await screen.click("#wifi-form .primary");
+    await screen.see("#view-joining");
+    device.down = true;   // the hotspot drops out while the radio changes channel
+    setTimeout(() => (device.down = false), 2500);
+    await screen.see("#view-joined");
+    assert.equal(await screen.text("#joined-name"), "http://desk-clock.local");
+    assert.equal(await screen.text("#joined-ip"), "http://192.168.1.50");
+    await screen.fitsWidth();
+
+    await screen.page.reload();
+    await screen.see("#view-login");
+    await screen.fill("#login-password", "wrong");
+    await screen.page.keyboard.press("Enter");
+    await screen.untilText("#login-error", "Wrong password");
+    await screen.fill("#login-password", "adminpass1");
+    await screen.page.keyboard.press("Enter");
+    await screen.see("#view-brightness");
+  });
+
+  pageTest("changing the brightness", {}, async (screen, device) => {
+    await brightnessLoaded(screen);
+    assert.match(await screen.text("#now"), /08:41 on the clock, so the day brightness/);
+    assert.equal(await screen.text("#day-display-text"), "6 of 16");
+    assert.equal(await screen.text("#day-strip-text"), "Off");
+    assert.equal(await screen.text("#night-strip-text"), "100%");
+    assert.equal(await screen.count("#save-brightness:disabled"), 1, "nothing to save yet");
+    await screen.fitsWidth();
+
+    await screen.slide("#night-strip", "ArrowLeft", 3);
+    assert.equal(await screen.text("#night-strip-text"), "97%");
+    await screen.slide("#night-display", "ArrowLeft", 1);
+    assert.equal(await screen.text("#night-display-text"), "Off");
+    await screen.page.select("#night-from", "21");
+    for (let i = 0; i < 100 && device.previews.at(-1)?.display !== 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(device.previews.at(-1), { display: 0, strip: 97 }, "the last position of the slider is shown on the clock");
+    assert.ok(!device.requests.includes("POST /api/brightness"), "not saved before it is asked for");
+
+    await screen.page.evaluate(() => refreshBrightness());
+    assert.equal(await screen.text("#night-strip-text"), "97%", "a refresh keeps what was entered");
+
+    device.saveError = "Could not save to flash.";
+    await screen.click("#save-brightness");
+    await screen.untilText("#brightness-result", "Could not save");
+    assert.equal(await screen.count("#save-brightness:disabled"), 0);
+    device.saveError = "";
+    await screen.click("#save-brightness");
+    await screen.untilText("#brightness-result", "Saved.");
+    assert.deepEqual(device.plan, { day: { display: 6, strip: 0 }, night: { display: 0, strip: 97 }, nightFrom: 21, nightTo: 6 });
+    assert.equal(await screen.count("#save-brightness:disabled"), 1);
+
+    await screen.page.select("#night-to", "21");
+    await screen.see("#no-night");
+    await screen.click("#undo-brightness");
+    assert.equal(await screen.value("#night-to"), "6");
+    assert.equal(await screen.count("#no-night:not([hidden]), #undo-brightness:not([hidden])"), 0);
+  });
+
+  pageTest("a value that a script has set is not an unsaved change", { plan: { day: { display: 3, strip: 37 }, night: { display: 1, strip: 1 }, nightFrom: 0, nightTo: 0 } }, async (screen) => {
+    await brightnessLoaded(screen);
+    assert.equal(await screen.text("#day-strip-text"), "37%");
+    assert.equal(await screen.count("#save-brightness:disabled"), 1);
+    await screen.see("#no-night");
+  });
+
+  pageTest("no answer from the device", {}, async (screen, device) => {
+    await brightnessLoaded(screen);
+    device.down = true;
+    await screen.page.evaluate(() => refreshBrightness());
+    await screen.see("#offline");
+    device.down = false;
+    await screen.page.evaluate(() => refreshBrightness());
+    await screen.until(() => document.querySelector("#offline").hidden);
+  });
+
+  const about = (screen) => screen.page.$$eval("#about dd", (nodes) => nodes.map((node) => node.textContent));
+
+  pageTest("firmware version and clock status", {}, async (screen, device) => {
+    await screen.openSettings();
+    assert.deepEqual(await about(screen), ["1.0.0", "111111111111", "26 Dec 08:41", "Working", "Last checked 26 Dec 08:12"]);
+    await screen.fitsWidth();
+
+    Object.assign(device, { time: null, clockChip: "not set", timeSync: "none", syncedAt: null });
+    await screen.page.evaluate(() => refreshSettings());
+    assert.deepEqual((await about(screen)).slice(2), ["Not known yet", "Waiting for the internet to set it", "No answer yet"]);
+    Object.assign(device, { clockChip: "not found", timeSync: "refused" });
+    await screen.page.evaluate(() => refreshSettings());
+    assert.deepEqual((await about(screen)).slice(3), ["Not found. Check its wires.", "Not used, it is more than 5 minutes different"]);
+    await screen.fitsWidth();
+
+    await screen.click("[data-go=brightness]");
+    await screen.untilText("#now", "does not know the time yet");
+  });
+
+  pageTest("changing settings", {}, async (screen, device) => {
+    await screen.openSettings();
+    await screen.fill("#hostname", "bedroom-clock");
+    await screen.click("#name-form button");
+    await screen.untilText("#name-result", "http://bedroom-clock.local");
+
+    await screen.fill("#current-password", "wrong");
+    await screen.fill("#new-password", "newpass123");
+    await screen.click("#password-form button");
+    await screen.untilText("#password-result", "current password is wrong");
+    assert.equal(device.adminPassword, "adminpass1");
+
+    await screen.click("#change-wifi");
+    await screen.see("#wifi-cancel");
+    assert.equal(await screen.page.$eval("#admin-field", (node) => node.offsetParent), null, "no admin password after the setup");
+    await screen.untilCount("#networks button", 4);
+    await screen.click("#wifi-cancel");
+    await screen.see("#view-settings");
+
+    await screen.click("#reset");
+    await screen.see("#confirm-dialog");
+    await screen.click("#confirm-yes");
+    await screen.see("#view-erased");
+    assert.equal(await screen.text("#erased-device"), "DeskClock-BA77");
+  });
+
+  pageTest("when Wi-Fi is gone", { mode: "recovery" }, async (screen) => {
+    await screen.see("#view-wifi");
+    assert.match(await screen.text("#wifi-intro"), /cannot reach "Workshop"/);
+    await screen.click("[data-go=brightness]");
+    await brightnessLoaded(screen);
+  });
+
+  pageTest("signing out", {}, async (screen) => {
+    await screen.openSettings();
+    await screen.click("#logout");
+    await screen.see("#view-login");
+  });
+
+  pageTest("narrow phones and wide dark screens", {}, async (screen) => {
+    await screen.page.setViewport({ width: 320, height: 640 });
+    await brightnessLoaded(screen);
+    await screen.fitsWidth();
+    await screen.openSettings();
+    await screen.fitsWidth();
+    const background = () => screen.page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const light = await background();
+    await screen.page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+    await screen.page.setViewport({ width: 1100, height: 800 });
+    await screen.fitsWidth();
+    assert.notEqual(await background(), light);
+  });
+});

@@ -1,0 +1,37 @@
+#pragma once
+
+#include <Arduino.h>
+
+// The time. It comes from the clock chip (DS3231), which has a battery, and the internet corrects that chip every hour.
+// Nothing here waits for the internet.
+namespace local_clock {
+
+constexpr int32_t kUtcOffsetSeconds = 7 * 3600;  // Western Indonesia Time (WIB), no summer time
+
+enum class Chip : uint8_t {
+    NotFound,
+    NotSet,  // it lost power, so its time cannot be used until the internet has set it
+    Working,
+};
+
+enum class Sync : uint8_t {
+    None,  // no answer from the internet since the start
+    Done,
+    Refused,  // the internet time was too different, see lib/time_check
+};
+
+void begin();
+void loop();
+
+// Without a working chip, the time is only known once the internet has given it.
+bool known();
+// Seconds since 1970, local time. Only useful if known().
+uint32_t now();
+String isoText(uint32_t seconds);  // "2026-12-26T18:00:00"
+
+Chip chip();
+Sync lastSync();
+// When the internet last confirmed or corrected the time, in local time, or 0 if it has not since the start.
+uint32_t syncedAt();
+
+}  // namespace local_clock

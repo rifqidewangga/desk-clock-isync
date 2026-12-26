@@ -1,0 +1,388 @@
+#include "web_ui.h"
+
+#include <algorithm>
+
+#include "brightness_json.h"
+#include "firmware_info.h"
+#include "local_clock.h"
+#include "web_page.h"
+
+namespace {
+
+constexpr const char* kCookie = "dc_session=";
+constexpr uint8_t kMaxFailedLogins = 5;
+constexpr uint32_t kLoginBlockMs = 30000;
+constexpr uint32_t kRestartDelayMs = 1000;
+constexpr const char* kWrongBrightness = "The display goes from 0 to 16, the LED strip from 0 to 100, and hours from 0 to 23.";
+
+// The admin password also protects the recovery hotspot, so it must be a valid WPA2 password.
+bool isValidPassphrase(const String& text) {
+    return text.length() >= 8 && text.length() <= 63 &&
+           std::all_of(text.begin(), text.end(), [](char c) { return c >= 32 && c <= 126; });
+}
+
+bool isValidHostname(const String& name) {
+    return name.length() >= 1 && name.length() <= 31 && name[0] != '-' && name[name.length() - 1] != '-' &&
+           std::all_of(name.begin(), name.end(),
+                       [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}
+
+const char* describe(Connectivity::Join state) {
+    switch (state) {
+        case Connectivity::Join::Connecting: return "connecting";
+        case Connectivity::Join::Connected: return "connected";
+        case Connectivity::Join::Failed: return "failed";
+        default: return "idle";
+    }
+}
+
+const char* describe(local_clock::Chip state) {
+    switch (state) {
+        case local_clock::Chip::Working: return "ok";
+        case local_clock::Chip::NotSet: return "not set";
+        default: return "not found";
+    }
+}
+
+const char* describe(local_clock::Sync state) {
+    switch (state) {
+        case local_clock::Sync::Done: return "done";
+        case local_clock::Sync::Refused: return "refused";
+        default: return "none";
+    }
+}
+
+}  // namespace
+
+void WebUi::begin() {
+    route("/", HTTP_GET, &WebUi::getPage);
+    route("/api/state", HTTP_GET, &WebUi::getState);
+    route("/api/login", HTTP_POST, &WebUi::postLogin);
+    route("/api/logout", HTTP_POST, &WebUi::postLogout);
+    // Without login, because the setup page still needs the result once the device is online.
+    route("/api/join", HTTP_GET, &WebUi::getJoin);
+
+    routeProtected("/api/join", HTTP_POST, &WebUi::postJoin);
+    routeProtected("/api/networks", HTTP_GET, &WebUi::getNetworks);
+    routeProtected("/api/networks/scan", HTTP_POST, &WebUi::postScan);
+    routeProtected("/api/brightness", HTTP_GET, &WebUi::getBrightness);
+    routeProtected("/api/brightness", HTTP_POST, &WebUi::postBrightness);
+    routeProtected("/api/brightness/preview", HTTP_POST, &WebUi::postPreview);
+    routeProtected("/api/settings", HTTP_POST, &WebUi::postSettings);
+    routeProtected("/api/factory-reset", HTTP_POST, &WebUi::postFactoryReset);
+    server_.onNotFound([this] { handleUnknownPath(); });
+
+    server_.collectHeaders("Cookie");
+    server_.begin();
+}
+
+void WebUi::loop() {
+    server_.handleClient();
+    if (restartPending_ && millis() - restartRequestedAt_ > kRestartDelayMs) ESP.restart();
+}
+
+void WebUi::route(const char* path, HTTPMethod method, Handler handler) {
+    server_.on(path, method, [this, handler] { (this->*handler)(); });
+}
+
+void WebUi::routeProtected(const char* path, HTTPMethod method, Handler handler) {
+    server_.on(path, method, [this, handler] {
+        if (authorized()) {
+            (this->*handler)();
+        } else {
+            sendError(401, "Please sign in.");
+        }
+    });
+}
+
+// --- Access ---------------------------------------------------------------------------------
+
+bool WebUi::authorized() {
+    if (!store_.settings().configured() || connectivity_.onlyTrustedClients()) return true;
+
+    const String token = sessionToken();
+    if (!token.isEmpty()) {
+        for (Session& session : sessions_) {
+            if (session.token == token) {
+                session.lastUsedAt = millis();
+                return true;
+            }
+        }
+    }
+    // For scripts: curl -u admin:password ...
+    if (!server_.hasHeader("Authorization") || server_.header("Authorization").isEmpty() || loginBlocked()) return false;
+    const bool match = server_.authenticate("admin", store_.settings().adminPassword.c_str());
+    recordLogin(match);
+    return match;
+}
+
+void WebUi::recordLogin(bool success) {
+    if (success) {
+        failedLogins_ = 0;
+    } else {
+        if (failedLogins_ < kMaxFailedLogins) failedLogins_++;
+        loginBlockedAt_ = millis();
+    }
+}
+
+bool WebUi::loginBlocked() const { return failedLogins_ >= kMaxFailedLogins && millis() - loginBlockedAt_ < kLoginBlockMs; }
+
+bool WebUi::passwordMatches(const String& candidate) {
+    const String& expected = store_.settings().adminPassword;
+    uint8_t difference = candidate.length() != expected.length();
+    for (size_t i = 0; i < candidate.length(); i++) {
+        difference |= candidate[i] ^ expected[expected.isEmpty() ? 0 : i % expected.length()];
+    }
+    const bool match = !expected.isEmpty() && difference == 0;
+    recordLogin(match);
+    return match;
+}
+
+String WebUi::sessionToken() const {
+    const String cookies = server_.header("Cookie");
+    const int start = cookies.indexOf(kCookie);
+    if (start < 0) return "";
+    const int valueStart = start + strlen(kCookie);
+    const int end = cookies.indexOf(';', valueStart);
+    return end < 0 ? cookies.substring(valueStart) : cookies.substring(valueStart, end);
+}
+
+void WebUi::startSession() {
+    char token[33];
+    for (int i = 0; i < 4; i++) snprintf(token + i * 8, 9, "%08lx", (unsigned long)ESP.random());
+    const uint32_t now = millis();
+    Session* slot = &sessions_[0];
+    for (Session& session : sessions_) {
+        if (session.token.isEmpty()) {
+            slot = &session;
+            break;
+        }
+        if (now - session.lastUsedAt > now - slot->lastUsedAt) slot = &session;
+    }
+    slot->token = token;
+    slot->lastUsedAt = now;
+    server_.sendHeader("Set-Cookie", String(kCookie) + token + "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict");
+}
+
+void WebUi::postLogin() {
+    if (loginBlocked()) return sendError(429, "Too many wrong passwords. Wait 30 seconds and try again.");
+    JsonDocument body;
+    if (!readBody(body)) return;
+    if (!passwordMatches(body["password"].as<String>())) return sendError(401, "Wrong password.");
+    startSession();
+    sendOk();
+}
+
+void WebUi::postLogout() {
+    const String token = sessionToken();
+    for (Session& session : sessions_) {
+        if (!token.isEmpty() && session.token == token) session = Session{};
+    }
+    server_.sendHeader("Set-Cookie", String(kCookie) + "; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
+    sendOk();
+}
+
+// --- Page and captive portal ----------------------------------------------------------------
+
+bool WebUi::redirectToPortal() {
+    // Phones test for internet access by opening a known address. Sending them here instead is
+    // what makes the setup page pop up.
+    if (!connectivity_.isHotspotClient(server_.client().remoteIP())) return false;
+    const String portal = connectivity_.hotspotIp().toString();
+    if (server_.hostHeader() == portal) return false;
+    server_.sendHeader("Location", "http://" + portal + "/");
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send(302, "text/plain", "");
+    return true;
+}
+
+void WebUi::getPage() {
+    if (redirectToPortal()) return;
+    server_.sendHeader("Cache-Control", "no-cache");
+    server_.sendHeader("X-Frame-Options", "DENY");
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.send_P(200, "text/html; charset=utf-8", reinterpret_cast<PGM_P>(kWebPage), sizeof(kWebPage));
+}
+
+void WebUi::handleUnknownPath() {
+    if (redirectToPortal()) return;
+    sendError(404, "Not found.");
+}
+
+// --- Device and network ---------------------------------------------------------------------
+
+void WebUi::getState() {
+    const Settings& settings = store_.settings();
+    const bool allowed = authorized();
+    JsonDocument out;
+    out["mode"] = !settings.configured() ? "setup" : connectivity_.online() ? "online" : "recovery";
+    out["authorized"] = allowed;
+    out["hostname"] = settings.hostname;
+    out["device"] = connectivity_.hotspotName();
+    // Without login, so that a script can check which firmware is running.
+    out["version"] = firmware::kVersion;
+    out["build"] = firmware::kBuild;
+    if (allowed) {
+        out["ssid"] = settings.ssid;
+        out["uptime"] = uint32_t(micros64() / 1000000);
+        // Moments are local time as text. They are missing while they are not known.
+        if (local_clock::known()) out["time"] = local_clock::isoText(local_clock::now());
+        out["clockChip"] = describe(local_clock::chip());
+        out["timeSync"] = describe(local_clock::lastSync());
+        if (local_clock::syncedAt()) out["syncedAt"] = local_clock::isoText(local_clock::syncedAt());
+        if (connectivity_.online()) {
+            out["ip"] = WiFi.localIP().toString();
+            out["rssi"] = WiFi.RSSI();
+        }
+    }
+    sendJson(200, out);
+}
+
+void WebUi::getJoin() {
+    JsonDocument out;
+    out["state"] = describe(connectivity_.joinState());
+    if (connectivity_.joinState() == Connectivity::Join::Failed) out["error"] = connectivity_.joinError();
+    if (connectivity_.joinState() == Connectivity::Join::Connected) {
+        out["ip"] = WiFi.localIP().toString();
+        out["hostname"] = store_.settings().hostname;
+    }
+    sendJson(200, out);
+}
+
+void WebUi::postJoin() {
+    if (connectivity_.joinState() == Connectivity::Join::Connecting) return sendError(409, "Already connecting.");
+    JsonDocument body;
+    if (!readBody(body)) return;
+    const String ssid = body["ssid"] | "";
+    const String password = body["password"] | "";
+    const String adminPassword = body["adminPassword"] | "";
+    if (ssid.isEmpty() || ssid.length() > 32) return sendError(400, "Choose a Wi-Fi network.");
+    if (!password.isEmpty() && (password.length() < 8 || password.length() > 64)) {
+        return sendError(400, "A Wi-Fi password has at least 8 characters.");
+    }
+    const bool firstSetup = !store_.settings().configured();
+    if (firstSetup && !isValidPassphrase(adminPassword)) {
+        return sendError(400, "The admin password needs 8 to 63 letters, digits or symbols, without accents or emoji.");
+    }
+    connectivity_.join(ssid, password, firstSetup ? adminPassword : String());
+    sendOk();
+}
+
+void WebUi::getNetworks() {
+    JsonDocument out;
+    out["scanning"] = connectivity_.scanning();
+    JsonArray list = out["networks"].to<JsonArray>();
+    for (const auto& network : connectivity_.networks()) {
+        JsonObject item = list.add<JsonObject>();
+        item["ssid"] = network.ssid;
+        item["rssi"] = network.rssi;
+        item["security"] = network.security;
+    }
+    sendJson(200, out);
+}
+
+void WebUi::postScan() {
+    connectivity_.requestScan();
+    sendOk();
+}
+
+void WebUi::postSettings() {
+    JsonDocument body;
+    if (!readBody(body)) return;
+
+    // Check everything first, so a request is never half applied.
+    const bool hasHostname = body["hostname"].is<const char*>();
+    const bool hasPassword = body["newPassword"].is<const char*>();
+    const String hostname = body["hostname"] | "";
+    const String newPassword = body["newPassword"] | "";
+    if (hasHostname && !isValidHostname(hostname)) {
+        return sendError(400, "Use 1 to 31 lowercase letters, digits or hyphens for the device name.");
+    }
+    if (hasPassword) {
+        if (!isValidPassphrase(newPassword)) {
+            return sendError(400, "The admin password needs 8 to 63 letters, digits or symbols, without accents or emoji.");
+        }
+        if (loginBlocked()) return sendError(429, "Too many wrong passwords. Wait 30 seconds and try again.");
+        if (!passwordMatches(body["currentPassword"] | "")) return sendError(403, "The current password is wrong.");
+    }
+
+    if (hasHostname && hostname != store_.settings().hostname) {
+        if (!store_.saveHostname(hostname)) return sendError(500, "Could not save to flash.");
+        if (connectivity_.online()) connectivity_.restartMdns();
+    }
+    if (hasPassword) {
+        if (!store_.saveAdminPassword(newPassword)) return sendError(500, "Could not save to flash.");
+        // Sign out every other browser, and keep this one signed in.
+        sessions_.fill(Session{});
+        startSession();
+    }
+    sendOk();
+}
+
+void WebUi::postFactoryReset() {
+    store_.factoryReset();
+    restartSoon();
+    sendOk();
+}
+
+// Leaves time to send the reply.
+void WebUi::restartSoon() {
+    restartPending_ = true;
+    restartRequestedAt_ = millis();
+}
+
+// --- Brightness -----------------------------------------------------------------------------
+
+void WebUi::getBrightness() {
+    JsonDocument out;
+    brightness::write(out.to<JsonObject>(), store_.settings().brightness);
+    out["now"] = lighting_.night() ? "night" : "day";
+    if (local_clock::known()) out["time"] = local_clock::isoText(local_clock::now());
+    sendJson(200, out);
+}
+
+void WebUi::postBrightness() {
+    if (!store_.settings().configured()) return sendError(403, "Finish the setup first.");
+    JsonDocument body;
+    if (!readBody(body)) return;
+    brightness::Plan plan = store_.settings().brightness;
+    if (!brightness::read(body.as<JsonVariantConst>(), plan)) return sendError(400, kWrongBrightness);
+    if (!store_.saveBrightness(plan)) return sendError(500, "Could not save to flash.");
+    sendOk();
+}
+
+void WebUi::postPreview() {
+    JsonDocument body;
+    if (!readBody(body)) return;
+    brightness::Level level = lighting_.level();
+    if (!brightness::read(body.as<JsonVariantConst>(), level)) return sendError(400, kWrongBrightness);
+    lighting_.preview(level);
+    sendOk();
+}
+
+// --- Helpers --------------------------------------------------------------------------------
+
+bool WebUi::readBody(JsonDocument& body) {
+    if (server_.hasArg("plain") && !deserializeJson(body, server_.arg("plain")) && body.is<JsonObject>()) return true;
+    sendError(400, "Expected a JSON object.");
+    return false;
+}
+
+void WebUi::sendJson(int code, const JsonDocument& body) {
+    String text;
+    serializeJson(body, text);
+    server_.sendHeader("Cache-Control", "no-store");
+    server_.send(code, "application/json", text);
+}
+
+void WebUi::sendOk() {
+    JsonDocument out;
+    out["ok"] = true;
+    sendJson(200, out);
+}
+
+void WebUi::sendError(int code, const String& message) {
+    JsonDocument out;
+    out["error"] = message;
+    sendJson(code, out);
+}

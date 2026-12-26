@@ -1,0 +1,135 @@
+"use strict";
+// Stands in for the clock: the same paths, fields and error texts as src/web_ui.cpp.
+// Keep both in step, because the tests only prove that the page works with this copy.
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+
+const PAGE = path.join(__dirname, "../../web/index.html");
+const NETWORKS = [
+  { ssid: "Workshop", rssi: -48, security: "password" },
+  { ssid: "<img src=x onerror=window.attacked=true>", rssi: -66, security: "password" },
+  { ssid: "Guest", rssi: -70, security: "open" },
+];
+
+class FakeDevice {
+  mode = "online";              // "setup", "online" or "recovery"
+  adminPassword = "adminpass1";
+  ssid = "Workshop";
+  hostname = "desk-clock";
+  session = "signed-in";
+  time = "2026-12-26T08:41:07"; // null: the time is not known
+  clockChip = "ok";             // "ok", "not set" or "not found"
+  timeSync = "done";            // "none", "done" or "refused"
+  syncedAt = "2026-12-26T08:12:30";
+  plan = { day: { display: 6, strip: 0 }, night: { display: 1, strip: 100 }, nightFrom: 18, nightTo: 6 };
+  previews = [];
+  saveError = "";
+  join = { state: "idle" };
+  networkRequests = 0;
+  down = false;                 // true: drop every connection
+  requests = [];                // every change that was asked for, as "METHOD /path"
+
+  async start() {
+    this.http = http.createServer((request, response) => this.#handle(request, response));
+    await new Promise((resolve) => this.http.listen(0, "127.0.0.1", resolve));
+    this.url = `http://127.0.0.1:${this.http.address().port}/`;
+    return this;
+  }
+
+  stop() {
+    this.http.closeAllConnections();
+    this.http.close();
+  }
+
+  async #handle(request, response) {
+    if (this.down) return request.socket.destroy();
+    let raw = "";
+    for await (const piece of request) raw += piece;
+    const reply = (status, body, headers = {}) => {
+      response.writeHead(status, { "Content-Type": "application/json", ...headers });
+      response.end(JSON.stringify(body));
+    };
+    this.#answer(request, raw ? JSON.parse(raw) : {}, response, reply);
+  }
+
+  #answer(request, body, response, reply) {
+    const key = `${request.method} ${request.url}`;
+    const ok = (headers) => reply(200, { ok: true }, headers);
+    const refuse = (status, error) => reply(status, { error });
+    if (request.method !== "GET") this.requests.push(key);
+
+    const signedIn = this.mode !== "online"
+      || (this.session !== "" && (request.headers.cookie || "").includes(`dc_session=${this.session}`));
+
+    switch (key) {
+      case "GET /":
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return response.end(fs.readFileSync(PAGE));
+      case "GET /api/state":
+        return reply(200, {
+          mode: this.mode, authorized: signedIn, hostname: this.hostname, device: "DeskClock-BA77",
+          version: "1.0.0", build: "11".repeat(6),
+          ...(signedIn && { ssid: this.ssid, uptime: 93784, clockChip: this.clockChip, timeSync: this.timeSync }),
+          ...(signedIn && this.time && { time: this.time }),
+          ...(signedIn && this.syncedAt && { syncedAt: this.syncedAt }),
+          ...(signedIn && this.mode === "online" && { ip: "192.168.1.50", rssi: -58 }),
+        });
+      case "GET /api/join":
+        return reply(200, this.join);
+      case "POST /api/login":
+        if (body.password !== this.adminPassword) return refuse(401, "Wrong password.");
+        this.session = "signed-in";
+        return ok({ "Set-Cookie": `dc_session=${this.session}; Path=/; HttpOnly; SameSite=Strict` });
+      case "POST /api/logout":
+        this.session = "";
+        return ok();
+    }
+    if (!signedIn) return refuse(401, "Please sign in.");
+
+    switch (key) {
+      case "POST /api/join":
+        this.join = { state: "connecting" };
+        setTimeout(() => this.#finishJoin(body), 800);
+        return ok();
+      case "GET /api/networks": {
+        const scanning = this.networkRequests++ < 1;
+        return reply(200, { scanning, networks: scanning ? [] : NETWORKS });
+      }
+      case "POST /api/networks/scan":
+        this.networkRequests = 0;
+        return ok();
+      case "GET /api/brightness":
+        return reply(200, { ...this.plan, now: "day", ...(this.time && { time: this.time }) });
+      case "POST /api/brightness":
+        if (this.saveError) return refuse(500, this.saveError);
+        this.plan = body;
+        return ok();
+      case "POST /api/brightness/preview":
+        this.previews.push(body);
+        return ok();
+      case "POST /api/settings":
+        if (body.newPassword && body.currentPassword !== this.adminPassword) return refuse(403, "The current password is wrong.");
+        if (body.hostname) this.hostname = body.hostname;
+        if (body.newPassword) this.adminPassword = body.newPassword;
+        return ok();
+      case "POST /api/factory-reset":
+        return ok();
+    }
+    refuse(404, "Not found.");
+  }
+
+  #finishJoin({ ssid, password, adminPassword }) {
+    if (password === "wrongwrong") {
+      this.join = { state: "failed", error: "The network refused the connection. Check the Wi-Fi password." };
+      return;
+    }
+    if (this.mode === "setup") this.adminPassword = adminPassword;
+    this.ssid = ssid;
+    this.mode = "online";
+    this.session = "";
+    this.join = { state: "connected", ip: "192.168.1.50", hostname: this.hostname };
+  }
+}
+
+module.exports = { FakeDevice };

@@ -1,4 +1,76 @@
 # ISyncDeskClock
 
-Desk clock based on MAX7219 Dot Matrix, ESP8266 for internet sync and RTC DS3231.
+ESP8266 firmware for a desk clock with an LED matrix, a battery-backed clock chip and an LED strip. It corrects its time over the
+internet, and you set it up on a web page.
 
+## Flash
+
+    pio run -t upload          # build and flash over USB
+    pio device monitor         # serial log, 115200 baud
+
+Coming from the version that used WiFiManager? Run `pio run -t erase` first. It removes the old Wi-Fi password from the flash.
+
+## First setup
+
+1. Join the Wi-Fi network `DeskClock-XXXX` with a phone or laptop (the full name scrolls over the display). The setup page opens by
+   itself; if not, open http://192.168.77.1.
+2. Choose your network, enter its password, and choose an admin password for the page.
+3. The page shows the new address. From then on the clock is at http://desk-clock.local. After every start, its IP address scrolls past
+   once.
+
+Settings are saved only after the connection works. The setup hotspot is open until this is done, so do it soon after flashing.
+
+## Web page
+
+- **Brightness:** the display and the LED strip, each for day and night, and when the night starts and ends. Moving a slider shows the
+  result on the clock for 5 seconds. Nothing is kept until you press Save.
+- **Settings:** Wi-Fi, firmware version, state of the clock chip and the internet time, device name, admin password, erase everything.
+
+## Wi-Fi problems
+
+| Situation | What to do or expect |
+| --- | --- |
+| Another Wi-Fi network | Settings, Change Wi-Fi. If the new network does not work, the clock returns to the old one. |
+| Wi-Fi is gone, or the router starts slower than the clock | It keeps trying. After 2 minutes it also opens its hotspot, now protected by the admin password, so you can choose another network. |
+| Admin password lost, or start again | Unplug the clock and plug it in again. Within 5 seconds, press the FLASH button on the board and hold it for 5 seconds. This erases all settings. |
+
+The time never depends on Wi-Fi: the clock chip keeps it.
+
+## Time
+
+- The internet corrects the clock chip at every start and then every hour, if they differ by 5 seconds or more.
+- A difference of 5 minutes or more is refused, because the internet can be wrong too. Settings then says so.
+- If the chip has lost its time (empty battery), the display shows `--:--` until the internet has given it.
+- All times are Western Indonesia Time (`kUtcOffsetSeconds` in `src/local_clock.h`). After changing this, take the battery out of the
+  clock chip for a moment while the clock is unplugged. Otherwise the new time is refused.
+
+## Wiring
+
+| Part | Pin |
+| --- | --- |
+| LED matrix (4 x MAX7219) DIN, CS, CLK | D7 (GPIO13), D4 (GPIO2), D5 (GPIO14) |
+| Clock chip (DS3231) SDA, SCL | D2 (GPIO4), D1 (GPIO5) |
+| LED strip (8 x WS2812) data | D3 (GPIO0), shared with the FLASH button |
+
+## Security
+
+The page uses plain HTTP, and passwords are stored unencrypted in flash. Do not make the clock reachable from the internet.
+
+## Code
+
+| Path | Purpose |
+| --- | --- |
+| `src/main.cpp` | Starts everything, main loop, reset with the FLASH button |
+| `src/connectivity.*` | Wi-Fi, setup and recovery hotspot, captive portal, mDNS |
+| `src/web_ui.*` | Web server, sign-in and JSON API, described in `docs/api.md` |
+| `src/config_store.*` | Settings in flash (LittleFS) |
+| `src/local_clock.*` | Time, from the clock chip and the internet |
+| `src/lighting.*` | Chooses the brightness of this moment |
+| `src/display.*`, `src/led_strip.*` | LED matrix and LED strip |
+| `src/firmware_info.h`, `src/pins.h` | Version number, wiring |
+| `lib/brightness/`, `lib/time_check/` | Rules for night and for time corrections, no Arduino code |
+| `lib/Max72xxPanel/` | Copy of the library for the LED matrix |
+| `include/ClockFontRD.h` | The big digits |
+| `web/index.html` | The web page |
+| `scripts/embed_page.py` | Compiles the web page and a build number into the firmware |
+| `test/` | Unit tests for `lib/`, and browser tests for the web page in `test/web/` |

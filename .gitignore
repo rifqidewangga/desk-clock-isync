@@ -1,2 +1,5 @@
-.pio
-.vscode
+.pio/
+.vscode/
+.idea/
+backup/
+node_modules/

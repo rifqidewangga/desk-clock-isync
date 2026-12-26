@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Desk Clock</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233f51b5' stroke-width='2.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.5'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f6f5; --surface: #ffffff; --line: #d9dfdc; --ink: #18211d; --muted: #586660;
+    --accent: #3f51b5; --accent-ink: #ffffff; --wait: #9a5b00; --bad: #b3261e; --field: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111614; --surface: #1a211e; --line: #303a36; --ink: #e6ece9; --muted: #9aa8a2;
+      --accent: #a9b5ff; --accent-ink: #141a3d; --wait: #e5a84b; --bad: #ff8a80; --field: #131917;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 42rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; min-height: 2.75rem; }
+  header strong { font-size: 1.05rem; }
+  h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .25rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
+  p { margin: 0 0 1rem; }
+  a { color: var(--accent); }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  .bad { color: var(--bad); }
+  .mono { font-family: ui-monospace, monospace; font-size: .875rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem; margin-bottom: 1rem; }
+  .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  .row h1, .row h2 { margin: 0; }
+
+  button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .4rem 1rem; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.danger { color: var(--bad); }
+  nav button[aria-current] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35rem; }
+  button.plain { background: none; border-color: transparent; color: var(--accent); padding: .4rem .5rem; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  label.field { display: block; margin-bottom: 1rem; font-weight: 600; }
+  label.field small { display: block; font-weight: 400; color: var(--muted); }
+  label.check { display: flex; gap: .5rem; align-items: center; margin-bottom: 1rem; min-height: 1.75rem; }
+  input:not([type=checkbox], [type=range]), select { display: block; width: 100%; font: inherit; font-weight: 400; min-height: 2.75rem; margin-top: .3rem; padding: .4rem .7rem;
+          border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); }
+  input[type=checkbox] { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+
+  .networks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden auto;
+              height: 14.5rem; /* fixed, so the form does not jump while networks load */ }
+  .networks li + li { border-top: 1px solid var(--line); }
+  .networks button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 1rem; border: 0; border-radius: 0; font-weight: 400; text-align: left; }
+  .networks button:focus-visible { outline-offset: -3px; }
+  .networks button[aria-pressed=true] { font-weight: 600; box-shadow: inset 4px 0 0 var(--accent); }
+  .networks span:first-child { overflow-wrap: anywhere; }
+  .networks span:last-child { flex: none; max-width: 55%; text-align: right; }
+
+  fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
+  .slider { display: block; margin-bottom: .75rem; }
+  .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { display: block; width: 100%; height: 2.25rem; margin: 0; accent-color: var(--accent); }
+  input[type=range]:focus-visible { outline-width: 2px; outline-offset: -3px; border-radius: 6px; }
+  .hours { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .spinner { width: 2rem; height: 2rem; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 1rem; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
+
+  dialog { width: min(30rem, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem; background: var(--surface); color: var(--ink); }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; margin: 0 0 1rem; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  #offline { border-color: var(--wait); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <strong>Desk Clock</strong>
+    <nav class="row" id="nav" hidden>
+      <button class="plain" data-go="brightness">Brightness</button>
+      <button class="plain" data-go="settings">Settings</button>
+    </nav>
+  </header>
+
+  <p class="card" id="offline" role="status" hidden>No answer from the device. Trying again…</p>
+
+  <main>
+    <!-- First setup, recovery, and changing Wi-Fi all use this form. -->
+    <section id="view-wifi" hidden>
+      <h1 id="wifi-title"></h1>
+      <p class="muted" id="wifi-intro"></p>
+      <form class="card" id="wifi-form">
+        <div class="row between" style="margin-bottom: .5rem">
+          <h2 id="networks-label">Wi-Fi network</h2>
+          <button type="button" class="plain" id="scan">Scan again</button>
+        </div>
+        <ul class="networks" id="networks" aria-labelledby="networks-label"></ul>
+        <label class="field" id="ssid-field" hidden>Network name
+          <input id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="field" id="wifi-password-field" hidden>Wi-Fi password
+          <input id="wifi-password" type="password" maxlength="64" autocomplete="off">
+        </label>
+        <label class="field" id="admin-field" hidden>Admin password
+          <small>Choose one for this page, at least 8 characters. You will need it to sign in.</small>
+          <input id="admin-password" type="password" minlength="8" maxlength="63" autocomplete="new-password">
+        </label>
+        <label class="check"><input type="checkbox" id="show-passwords"> Show passwords</label>
+        <p class="bad" id="wifi-error" role="alert" hidden></p>
+        <div class="row">
+          <button class="primary">Connect</button>
+          <button type="button" id="wifi-cancel" data-go="settings" hidden>Cancel</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" id="view-joining" hidden>
+      <div class="spinner"></div>
+      <h1>Connecting to <span id="joining-ssid"></span></h1>
+      <p>This takes up to 30 seconds.</p>
+      <p class="muted">If this page stops responding, connect to <strong id="joining-ssid2"></strong> yourself and open
+        <a id="joining-link"></a>.</p>
+    </section>
+
+    <section class="card" id="view-joined" hidden>
+      <h1>Connected</h1>
+      <p>The device is now on <strong id="joined-ssid"></strong>. Connect to that network too, then open one of these addresses:</p>
+      <p><a id="joined-name"></a><br><a id="joined-ip"></a></p>
+      <p class="muted small">Save the page as a bookmark. The setup hotspot turns itself off in about a minute.</p>
+    </section>
+
+    <section id="view-login" hidden>
+      <form class="card" id="login-form">
+        <h1>Sign in</h1>
+        <label class="field">Admin password
+          <input id="login-password" type="password" autocomplete="current-password" required>
+        </label>
+        <p class="bad" id="login-error" role="alert" hidden></p>
+        <button class="primary">Sign in</button>
+        <p class="muted small" style="margin: 1rem 0 0">Forgot it? Unplug the clock and plug it in again. Within 5 seconds, press the FLASH button on its board and hold it for 5 seconds. This erases all settings.</p>
+      </form>
+    </section>
+
+    <section id="view-brightness" hidden>
+      <form class="card" id="brightness-form">
+        <h1>Brightness</h1>
+        <p class="muted" id="now"></p>
+        <fieldset>
+          <legend>Day</legend>
+          <label class="slider"><span class="row between"><span>Display</span><output id="day-display-text" aria-hidden="true"></output></span>
+            <input type="range" id="day-display" min="0" max="16" step="1"></label>
+          <label class="slider"><span class="row between"><span>LED strip</span><output id="day-strip-text" aria-hidden="true"></output></span>
+            <input type="range" id="day-strip" min="0" max="100" step="1"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Night</legend>
+          <label class="slider"><span class="row between"><span>Display</span><output id="night-display-text" aria-hidden="true"></output></span>
+            <input type="range" id="night-display" min="0" max="16" step="1"></label>
+          <label class="slider"><span class="row between"><span>LED strip</span><output id="night-strip-text" aria-hidden="true"></output></span>
+            <input type="range" id="night-strip" min="0" max="100" step="1"></label>
+        </fieldset>
+        <div class="hours">
+          <label class="field">Night starts at <select id="night-from"></select></label>
+          <label class="field">Night ends at <select id="night-to"></select></label>
+        </div>
+        <p class="muted small" id="no-night" hidden>The same time twice means there is no night.</p>
+        <p class="muted small">Move a slider to see it on the clock for 5 seconds.</p>
+        <p id="brightness-result" role="status" hidden></p>
+        <div class="row">
+          <button class="primary" id="save-brightness" disabled>Save</button>
+          <button type="button" class="plain" id="undo-brightness" hidden>Undo changes</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="view-settings" hidden>
+      <h1 style="margin-bottom: 1rem">Settings</h1>
+      <div class="card">
+        <h2>Network</h2>
+        <dl id="info"></dl>
+        <button id="change-wifi">Change Wi-Fi</button>
+      </div>
+      <div class="card">
+        <h2>About this clock</h2>
+        <dl id="about" style="margin: 0"></dl>
+      </div>
+      <form class="card" id="name-form">
+        <h2>Device name</h2>
+        <label class="field"><span id="name-label">Address on your network</span>
+          <small>Lowercase letters, digits and hyphens. This page opens at <span id="name-preview"></span>.</small>
+          <input id="hostname" maxlength="31" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </label>
+        <p id="name-result" role="status" hidden></p>
+        <button>Save name</button>
+      </form>
+      <form class="card" id="password-form">
+        <h2>Admin password</h2>
+        <label class="field">Current password <input id="current-password" type="password" autocomplete="current-password" required></label>
+        <label class="field">New password <small>At least 8 characters.</small>
+          <input id="new-password" type="password" minlength="8" maxlength="63" autocomplete="new-password" required></label>
+        <p id="password-result" role="status" hidden></p>
+        <button>Change password</button>
+      </form>
+      <div class="card row">
+        <button id="logout">Sign out</button>
+        <button class="danger" id="reset">Erase all settings</button>
+      </div>
+    </section>
+
+    <section class="card" id="view-erased" hidden>
+      <h1>Settings erased</h1>
+      <p>The device is restarting. To set it up again, join the Wi-Fi network <strong id="erased-device"></strong>.</p>
+    </section>
+  </main>
+</div>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <h1 id="confirm-title"></h1>
+  <p id="confirm-text"></p>
+  <div class="row"><button class="danger" id="confirm-yes"></button><button data-close>Cancel</button></div>
+</dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let state = {};
+let view = "";
+let selected = null;      // chosen network: {ssid, security}, or {other: true} to type a name
+
+function element(tag, properties = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+}
+
+function showMessage(node, text, bad = true) {
+  node.textContent = text;
+  node.hidden = !text;
+  node.classList.toggle("bad", bad);
+}
+
+// Resolves to the reply, or throws an Error whose message can be shown to the user.
+async function api(method, path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
+    });
+  } catch {
+    throw Object.assign(new Error("The device did not answer. Check that you are on the same network."), { offline: true });
+  }
+  const reply = await response.json().catch(() => ({}));
+  if (response.ok) return reply;
+  if (response.status === 401 && path !== "/api/login") show("login");
+  throw new Error(reply.error || `The device reported an error (${response.status}).`);
+}
+
+function show(name) {
+  view = name;
+  for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== `view-${name}`;
+  $("nav").hidden = !["brightness", "settings"].includes(name) && !(name === "wifi" && state.mode !== "setup");
+  for (const button of $("nav").children) {
+    if (button.dataset.go === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  if (name === "login") $("login-password").focus();
+  if (name === "brightness") refreshBrightness();
+  if (name === "settings") refreshSettings();
+}
+
+async function start() {
+  for (;;) {
+    try {
+      state = await api("GET", "/api/state");
+      break;
+    } catch {
+      $("offline").hidden = false;
+      await sleep(2000);
+    }
+  }
+  $("offline").hidden = true;
+  if (!state.authorized) show("login");
+  else if (state.mode === "online") show("brightness");
+  else openWifi();
+}
+
+/* ---- Wi-Fi: first setup, recovery and change ---- */
+
+function openWifi(error = "") {
+  const text = {
+    setup: ["Set up Desk Clock", "Choose your Wi-Fi network. Only 2.4 GHz networks are listed, because this device cannot use 5 GHz."],
+    recovery: ["Wi-Fi is not connected", `The device cannot reach "${state.ssid}" and keeps trying. If the network changed, choose the new one here.`],
+    online: ["Change Wi-Fi", `Now on "${state.ssid}". If the new network does not work, the device returns to this one.`],
+  }[state.mode];
+  $("wifi-title").textContent = text[0];
+  $("wifi-intro").textContent = text[1];
+  $("admin-field").hidden = state.mode !== "setup";
+  $("admin-password").required = state.mode === "setup";
+  $("wifi-cancel").hidden = state.mode !== "online";
+  showMessage($("wifi-error"), error);
+  show("wifi");
+  loadNetworks(state.mode !== "setup");
+}
+
+let loadingNetworks = false;
+async function loadNetworks(rescan) {
+  if (loadingNetworks) return;
+  loadingNetworks = true;
+  $("scan").disabled = true;
+  $("scan").textContent = "Scanning…";
+  try {
+    if (rescan) await api("POST", "/api/networks/scan");
+    // The hotspot can drop out for a moment during a scan, so a missed reply is normal.
+    for (let attempt = 0; attempt < 20 && view === "wifi"; attempt++) {
+      const reply = await api("GET", "/api/networks").catch(() => null);
+      if (reply) renderNetworks(reply.networks, reply.scanning);
+      if (reply && !reply.scanning) break;
+      await sleep(1000);
+    }
+  } catch (error) {
+    showMessage($("wifi-error"), error.message);
+  }
+  loadingNetworks = false;
+  $("scan").disabled = false;
+  $("scan").textContent = "Scan again";
+}
+
+function signalText(rssi) {
+  return rssi >= -60 ? "Strong" : rssi >= -72 ? "Good" : "Weak";
+}
+
+function renderNetworks(networks, scanning) {
+  const option = (label, detail, network) => {
+    const pressed = selected && (network.other ? selected.other : selected.ssid === network.ssid);
+    const button = element("button", { type: "button", onclick: () => select(network, networks) },
+      element("span", { textContent: label }), element("span", { className: "muted small", textContent: detail }));
+    button.setAttribute("aria-pressed", Boolean(pressed));
+    return element("li", {}, button);
+  };
+  const items = networks.map((network) =>
+    option(network.ssid, signalText(network.rssi) + (network.security === "open" ? ", no password" : ""), network));
+  if (!networks.length) {
+    items.push(element("li", { className: "muted", style: "padding: .6rem 1rem", textContent: scanning ? "Looking for networks…" : "No networks found." }));
+  }
+  items.push(option("Other network…", "", { other: true }));
+  const list = $("networks");
+  const scroll = list.scrollTop;
+  list.replaceChildren(...items);
+  list.scrollTop = scroll;
+}
+
+function select(network, networks) {
+  selected = network;
+  renderNetworks(networks, false);
+  $("ssid-field").hidden = !network.other;
+  $("wifi-password-field").hidden = network.security === "open";
+  showMessage($("wifi-error"), "");
+  (network.other ? $("ssid") : network.security === "open" ? $("admin-password") : $("wifi-password")).focus();
+}
+
+$("scan").onclick = () => loadNetworks(true);
+$("show-passwords").onchange = (event) => {
+  for (const id of ["wifi-password", "admin-password"]) $(id).type = event.target.checked ? "text" : "password";
+};
+
+$("wifi-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!selected) return showMessage($("wifi-error"), "Choose a Wi-Fi network from the list.");
+  const ssid = selected.other ? $("ssid").value : selected.ssid;
+  const password = selected.security === "open" ? "" : $("wifi-password").value;
+  if (selected.security === "password" && !password) return showMessage($("wifi-error"), "Enter the Wi-Fi password.");
+  try {
+    await api("POST", "/api/join", { ssid, password, adminPassword: $("admin-password").value });
+  } catch (error) {
+    return showMessage($("wifi-error"), error.message);
+  }
+  $("joining-ssid").textContent = $("joining-ssid2").textContent = $("joined-ssid").textContent = ssid;
+  setLink($("joining-link"), `http://${state.hostname}.local`);
+  show("joining");
+  followJoin();
+};
+
+function setLink(link, url) {
+  link.href = link.textContent = url;
+}
+
+async function followJoin() {
+  // The device changes radio channel while it joins, so some of these requests will fail.
+  while (view === "joining") {
+    await sleep(1500);
+    const reply = await api("GET", "/api/join").catch(() => null);
+    if (!reply) continue;
+    if (reply.state === "connected") {
+      setLink($("joined-name"), `http://${reply.hostname}.local`);
+      setLink($("joined-ip"), `http://${reply.ip}`);
+      show("joined");
+    } else if (reply.state === "failed" || reply.state === "idle") {
+      const fresh = await api("GET", "/api/state").catch(() => null);
+      if (fresh) state = fresh;
+      openWifi(reply.error || "The device restarted. Try again.");
+    }
+  }
+}
+
+/* ---- Sign in ---- */
+
+$("login-form").onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    await api("POST", "/api/login", { password: $("login-password").value });
+    $("login-password").value = "";
+    showMessage($("login-error"), "");
+    start();
+  } catch (error) {
+    showMessage($("login-error"), error.message);
+    $("login-password").select();
+  }
+};
+
+/* ---- Brightness ---- */
+
+const PERIODS = ["day", "night"], PARTS = ["display", "strip"];
+let saved = null;         // the plan on the device: {day: {display, strip}, night: {display, strip}, nightFrom, nightTo}
+let brightnessTimer = 0;
+
+for (const id of ["night-from", "night-to"]) {
+  for (let hour = 0; hour < 24; hour++) $(id).append(new Option(`${String(hour).padStart(2, "0")}:00`, hour));
+}
+
+const formLevel = (period) => ({ display: Number($(`${period}-display`).value), strip: Number($(`${period}-strip`).value) });
+const formPlan = () => ({ day: formLevel("day"), night: formLevel("night"), nightFrom: Number($("night-from").value), nightTo: Number($("night-to").value) });
+const planChanged = () => saved !== null && JSON.stringify(formPlan()) !== JSON.stringify(saved);
+
+function fillForm() {
+  for (const period of PERIODS) {
+    for (const part of PARTS) $(`${period}-${part}`).value = saved[period][part];
+  }
+  $("night-from").value = saved.nightFrom;
+  $("night-to").value = saved.nightTo;
+  drawForm();
+}
+
+function drawForm() {
+  for (const period of PERIODS) {
+    for (const part of PARTS) {
+      const input = $(`${period}-${part}`), value = Number(input.value);
+      const text = !value ? "Off" : part === "display" ? `${value} of 16` : `${value}%`;
+      $(`${period}-${part}-text`).textContent = text;
+      input.setAttribute("aria-valuetext", text);
+    }
+  }
+  $("no-night").hidden = $("night-from").value !== $("night-to").value;
+  $("save-brightness").disabled = !planChanged();
+  $("undo-brightness").hidden = !planChanged();
+}
+
+async function refreshBrightness() {
+  clearTimeout(brightnessTimer);
+  try {
+    const { day, night, nightFrom, nightTo, now, time } = await api("GET", "/api/brightness");
+    // Changes that are not saved yet stay in the form.
+    const untouched = !planChanged();
+    saved = { day: { display: day.display, strip: day.strip }, night: { display: night.display, strip: night.strip }, nightFrom, nightTo };
+    if (untouched) fillForm();
+    else drawForm();
+    $("now").textContent = time ? `It is ${time.slice(11, 16)} on the clock, so the ${now} brightness is in use.`
+      : "The clock does not know the time yet, so the day brightness is in use.";
+    $("offline").hidden = true;
+  } catch (error) {
+    if (error.offline) $("offline").hidden = false;
+  }
+  clearTimeout(brightnessTimer);
+  if (view === "brightness" && !document.hidden) brightnessTimer = setTimeout(refreshBrightness, 10000);
+}
+document.addEventListener("visibilitychange", () => { if (view === "brightness" && !document.hidden) refreshBrightness(); });
+
+// Sends one request at a time, and skips the values in between if the slider moves faster than the device answers.
+let previewWanted = null, previewBusy = false;
+async function preview(level) {
+  previewWanted = level;
+  if (previewBusy) return;
+  previewBusy = true;
+  while (previewWanted) {
+    const next = previewWanted;
+    previewWanted = null;
+    await api("POST", "/api/brightness/preview", next).catch(() => {});
+    await sleep(100);
+  }
+  previewBusy = false;
+}
+
+$("brightness-form").oninput = (event) => {
+  showMessage($("brightness-result"), "");
+  drawForm();
+  if (event.target.type === "range") preview(formLevel(event.target.id.split("-")[0]));
+};
+
+$("undo-brightness").onclick = () => {
+  showMessage($("brightness-result"), "");
+  fillForm();
+};
+
+$("brightness-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const plan = formPlan();
+  try {
+    await api("POST", "/api/brightness", plan);
+    saved = plan;
+    drawForm();
+    showMessage($("brightness-result"), "Saved.", false);
+  } catch (error) {
+    showMessage($("brightness-result"), error.message);
+  }
+};
+
+/* ---- Settings ---- */
+
+// "2026-12-26T18:00:00" as "26 Dec 18:00". It is the clock's local time, wherever the browser is.
+function moment(text) {
+  const day = new Date(text.slice(0, 10) + "T00:00:00Z");
+  return isNaN(day) ? "" : `${day.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} ${text.slice(11, 16)}`;
+}
+
+async function refreshSettings() {
+  try {
+    state = await api("GET", "/api/state");
+  } catch {
+    return;
+  }
+  if (!state.authorized) return show("login");
+  const days = Math.floor(state.uptime / 86400), hours = Math.floor(state.uptime / 3600) % 24, minutes = Math.floor(state.uptime / 60) % 60;
+  const info = [
+    ["Wi-Fi", state.ip ? `${state.ssid} (${signalText(state.rssi).toLowerCase()} signal)` : `${state.ssid}, not connected`],
+    ["IP address", state.ip || "None"],
+    ["Running for", days ? `${days} d ${hours} h` : hours ? `${hours} h ${minutes} min` : `${minutes} min`],
+  ];
+  const about = [
+    ["Firmware version", state.version],
+    ["Build", state.build],
+    ["Time", state.time ? moment(state.time) : "Not known yet"],
+    ["Clock chip", { ok: "Working", "not set": "Waiting for the internet to set it" }[state.clockChip] || "Not found. Check its wires."],
+    ["Internet time", { done: `Last checked ${moment(state.syncedAt || "")}`, refused: "Not used, it is more than 5 minutes different" }[state.timeSync] || "No answer yet"],
+  ];
+  for (const [id, rows] of [["info", info], ["about", about]]) {
+    $(id).replaceChildren(...rows.flatMap(([name, value]) => [element("dt", { textContent: name }), element("dd", { textContent: value })]));
+  }
+  $("hostname").value = state.hostname;
+  previewName();
+}
+
+function previewName() {
+  $("name-preview").textContent = `http://${$("hostname").value || "…"}.local`;
+}
+$("hostname").oninput = previewName;
+$("change-wifi").onclick = () => openWifi();
+
+$("name-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const hostname = $("hostname").value.trim().toLowerCase();
+  try {
+    await api("POST", "/api/settings", { hostname });
+    state.hostname = $("hostname").value = hostname;
+    previewName();
+    showMessage($("name-result"), `Saved. This page now also opens at http://${hostname}.local`, false);
+  } catch (error) {
+    showMessage($("name-result"), error.message);
+  }
+};
+
+$("password-form").onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    await api("POST", "/api/settings", { currentPassword: $("current-password").value, newPassword: $("new-password").value });
+    event.target.reset();
+    showMessage($("password-result"), "Password changed. Other browsers were signed out.", false);
+  } catch (error) {
+    showMessage($("password-result"), error.message);
+  }
+};
+
+$("logout").onclick = async () => {
+  await api("POST", "/api/logout").catch(() => {});
+  start();
+};
+
+$("reset").onclick = () => confirmAction("Erase all settings?",
+  "This removes the Wi-Fi network, the admin password and the brightness. The device then starts its setup hotspot again.", "Erase everything", async () => {
+    await api("POST", "/api/factory-reset");
+    $("erased-device").textContent = state.device;
+    show("erased");
+  });
+
+/* ---- Shared ---- */
+
+function confirmAction(title, text, action, run) {
+  $("confirm-title").textContent = title;
+  showMessage($("confirm-text"), text, false);
+  $("confirm-yes").textContent = action;
+  $("confirm-yes").onclick = async () => {
+    try {
+      await run();
+      $("confirm-dialog").close();
+    } catch (error) {
+      showMessage($("confirm-text"), error.message);
+    }
+  };
+  $("confirm-dialog").showModal();
+}
+
+for (const button of document.querySelectorAll("[data-close]")) button.onclick = () => button.closest("dialog").close();
+for (const button of document.querySelectorAll("[data-go]")) {
+  button.onclick = () => show(button.dataset.go);
+}
+
+start();
+</script>
+</body>
+</html>

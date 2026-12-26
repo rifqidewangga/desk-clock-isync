@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "description": "Browser tests for web/index.html",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}
