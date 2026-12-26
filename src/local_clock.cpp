@@ -52,6 +52,19 @@ void readChip() {
                                                : "Error: No answer from the clock chip");
 }
 
+void setChip(uint32_t utc) {
+    if (chipState == Chip::NotFound) return;
+    rtc.adjust(DateTime(utc + kUtcOffsetSeconds));  // also clears the "lost power" flag
+    readChip();
+}
+
+void finishSync(const char* result) {
+    internetTimeUsable = true;
+    syncState = Sync::Done;
+    syncedAtSeconds = now();
+    Serial.printf("Internet time %s: %s\n", result, isoText(now()).c_str());
+}
+
 void useInternetTime() {
     const uint32_t utc = uint32_t(time(nullptr));
     readChip();
@@ -59,6 +72,8 @@ void useInternetTime() {
     switch (verdict) {
         case time_check::Verdict::Empty:
             Serial.println("Error: The time server did not give a time");
+            // This answer has replaced the refused time in the system clock, so useRefusedTime() must not use it.
+            if (syncState == Sync::Refused) syncState = Sync::None;
             return;
         case time_check::Verdict::Refused:
             syncState = Sync::Refused;
@@ -66,18 +81,13 @@ void useInternetTime() {
                           int(chipTime - kUtcOffsetSeconds - utc));
             return;
         case time_check::Verdict::Correct:
-            if (chipState != Chip::NotFound) {
-                rtc.adjust(DateTime(utc + kUtcOffsetSeconds));  // also clears the "lost power" flag
-                readChip();
-            }
-            break;
+            setChip(utc);
+            finishSync("used");
+            return;
         case time_check::Verdict::Close:
-            break;
+            finishSync("agrees");
+            return;
     }
-    internetTimeUsable = true;
-    syncState = Sync::Done;
-    syncedAtSeconds = now();
-    Serial.printf("Internet time %s: %s\n", verdict == time_check::Verdict::Close ? "agrees" : "used", isoText(now()).c_str());
 }
 
 }  // namespace
@@ -121,5 +131,22 @@ String isoText(uint32_t seconds) {
 Chip chip() { return chipState; }
 Sync lastSync() { return syncState; }
 uint32_t syncedAt() { return syncedAtSeconds; }
+
+// The system clock holds the last answer of the internet and keeps counting, also if that answer was refused.
+uint32_t refusedTime() { return syncState == Sync::Refused ? uint32_t(time(nullptr)) + kUtcOffsetSeconds : 0; }
+
+bool useRefusedTime() {
+    loop();  // an answer that has just arrived replaces the refused one
+    const uint32_t wanted = refusedTime();
+    if (!wanted) return false;
+    readChip();
+    setChip(wanted - kUtcOffsetSeconds);
+    if (now() - wanted > 2) {
+        Serial.println("Error: The clock chip did not take the new time");
+        return false;
+    }
+    finishSync("used, as the user asked");
+    return true;
+}
 
 }  // namespace local_clock

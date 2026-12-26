@@ -34,4 +34,10 @@ Sync lastSync();
 // When the internet last confirmed or corrected the time, in local time, or 0 if it has not since the start.
 uint32_t syncedAt();
 
+// The internet time that was refused, in local time, or 0 if there is none.
+uint32_t refusedTime();
+// For the user, who can see which time is right: sets the clock to the refused time. If this returns false and lastSync() is still
+// Refused, the clock chip did not take the new time. Otherwise there was no refused time any more.
+bool useRefusedTime();
+
 }  // namespace local_clock

@@ -234,13 +234,47 @@ describe("web page", { concurrency: 6 }, () => {
     Object.assign(device, { time: null, clockChip: "not set", timeSync: "none", syncedAt: null });
     await screen.page.evaluate(() => refreshSettings());
     assert.deepEqual((await about(screen)).slice(2), ["Not known yet", "Waiting for the internet to set it", "No answer yet"]);
-    Object.assign(device, { clockChip: "not found", timeSync: "refused" });
+    device.clockChip = "not found";
     await screen.page.evaluate(() => refreshSettings());
-    assert.deepEqual((await about(screen)).slice(3), ["Not found. Check its wires.", "Not used, it is more than 5 minutes different"]);
+    assert.equal((await about(screen))[3], "Not found. Check its wires.");
     await screen.fitsWidth();
 
     await screen.click("[data-go=brightness]");
     await screen.untilText("#now", "does not know the time yet");
+  });
+
+  pageTest("using a refused internet time", {}, async (screen, device) => {
+    const visible = () => screen.page.$eval("#use-internet-time", (node) => node.offsetParent !== null);
+    await screen.openSettings();
+    assert.equal(await visible(), false, "no button while the times agree");
+
+    // A year apart, so the page has to show the year.
+    Object.assign(device, { timeSync: "refused", time: "2025-12-26T09:41:07", saveError: "The clock chip did not take the new time." });
+    await screen.page.evaluate(() => refreshSettings());
+    assert.deepEqual((await about(screen)).slice(2), ["26 Dec 2025 09:41", "Working", "26 Dec 2026 09:41, not used"]);
+    assert.equal(await visible(), true);
+    await screen.fitsWidth();
+
+    await screen.fill("#hostname", "bedroom-clock");
+    await screen.click("#use-internet-time");
+    await screen.untilText("#refused-result", "did not take the new time");
+    await screen.see("#use-internet-time:enabled");
+    assert.equal(device.timeSync, "refused");
+
+    device.saveError = "";
+    await screen.click("#use-internet-time");
+    await screen.untilText("#refused-result", "now uses the internet time");
+    await screen.until(() => document.querySelector("#refused").hidden);
+    assert.deepEqual((await about(screen)).slice(2), ["26 Dec 09:41", "Working", "Last checked 26 Dec 09:41"]);
+    assert.equal(await screen.value("#hostname"), "bedroom-clock", "a name that is not saved yet stays");
+
+    // The clock has corrected itself while the page still showed the button.
+    device.timeSync = "refused";
+    await screen.page.evaluate(() => refreshSettings());
+    device.timeSync = "done";
+    await screen.click("#use-internet-time");
+    await screen.untilText("#refused-result", "no refused internet time any more");
+    await screen.until(() => document.querySelector("#refused").hidden);
   });
 
   pageTest("changing settings", {}, async (screen, device) => {

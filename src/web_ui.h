@@ -44,6 +44,7 @@ private:
     void getStrip();
     void postStrip();
     void postStripPreview();
+    void postInternetTime();
     void postSettings();
     void postFactoryReset();
     void handleUnknownPath();

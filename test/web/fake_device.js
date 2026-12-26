@@ -22,6 +22,7 @@ class FakeDevice {
   clockChip = "ok";             // "ok", "not set" or "not found"
   timeSync = "done";            // "none", "done" or "refused"
   syncedAt = "2026-12-26T08:12:30";
+  internetTime = "2026-12-26T09:41:07"; // only sent while timeSync is "refused"
   plan = { day: { display: 6, strip: 0 }, night: { display: 1, strip: 100 }, nightFrom: 18, nightTo: 6 };
   previews = [];
   strip = { effect: "steady", color: "#ffc946", speed: 5 };
@@ -75,6 +76,7 @@ class FakeDevice {
           ...(signedIn && { ssid: this.ssid, uptime: 93784, clockChip: this.clockChip, timeSync: this.timeSync }),
           ...(signedIn && this.time && { time: this.time }),
           ...(signedIn && this.syncedAt && { syncedAt: this.syncedAt }),
+          ...(signedIn && this.timeSync === "refused" && { internetTime: this.internetTime }),
           ...(signedIn && this.mode === "online" && { ip: "192.168.1.50", rssi: -58 }),
         });
       case "GET /api/join":
@@ -118,6 +120,12 @@ class FakeDevice {
         return ok();
       case "POST /api/strip/preview":
         this.stripPreviews.push(body);
+        return ok();
+      case "POST /api/internet-time":
+        if (this.timeSync !== "refused") return refuse(409, "There is no refused internet time any more.");
+        if (this.saveError) return refuse(500, this.saveError);
+        this.time = this.syncedAt = this.internetTime;
+        this.timeSync = "done";
         return ok();
       case "POST /api/settings":
         if (body.newPassword && body.currentPassword !== this.adminPassword) return refuse(403, "The current password is wrong.");

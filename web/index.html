@@ -221,6 +221,11 @@
       <div class="card">
         <h2>About this clock</h2>
         <dl id="about" style="margin: 0"></dl>
+        <div id="refused" style="margin-top: 1rem" hidden>
+          <p>The clock and the internet differ by 5 minutes or more, so the clock keeps its own time. Is the internet time right? Then use it.</p>
+          <button class="primary" id="use-internet-time">Use internet time</button>
+        </div>
+        <p id="refused-result" style="margin: 1rem 0 0" role="status" hidden></p>
       </div>
       <form class="card" id="name-form">
         <h2>Device name</h2>
@@ -637,9 +642,9 @@ $("strip-form").onsubmit = async (event) => {
 /* ---- Settings ---- */
 
 // "2026-12-26T18:00:00" as "26 Dec 18:00". It is the clock's local time, wherever the browser is.
-function moment(text) {
+function moment(text, year) {
   const day = new Date(text.slice(0, 10) + "T00:00:00Z");
-  return isNaN(day) ? "" : `${day.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })} ${text.slice(11, 16)}`;
+  return isNaN(day) ? "" : `${day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year, timeZone: "UTC" })} ${text.slice(11, 16)}`;
 }
 
 async function refreshSettings() {
@@ -649,6 +654,15 @@ async function refreshSettings() {
     return;
   }
   if (!state.authorized) return show("login");
+  showMessage($("refused-result"), "");
+  drawStatus();
+  $("hostname").value = state.hostname;
+  previewName();
+}
+
+function drawStatus() {
+  const refused = state.timeSync === "refused";
+  const year = refused ? "numeric" : undefined;   // the difference can be a whole year
   const days = Math.floor(state.uptime / 86400), hours = Math.floor(state.uptime / 3600) % 24, minutes = Math.floor(state.uptime / 60) % 60;
   const info = [
     ["Wi-Fi", state.ip ? `${state.ssid} (${signalText(state.rssi).toLowerCase()} signal)` : `${state.ssid}, not connected`],
@@ -658,16 +672,31 @@ async function refreshSettings() {
   const about = [
     ["Firmware version", state.version],
     ["Build", state.build],
-    ["Time", state.time ? moment(state.time) : "Not known yet"],
+    ["Time", state.time ? moment(state.time, year) : "Not known yet"],
     ["Clock chip", { ok: "Working", "not set": "Waiting for the internet to set it" }[state.clockChip] || "Not found. Check its wires."],
-    ["Internet time", { done: `Last checked ${moment(state.syncedAt || "")}`, refused: "Not used, it is more than 5 minutes different" }[state.timeSync] || "No answer yet"],
+    ["Internet time", { done: `Last checked ${moment(state.syncedAt || "")}`, refused: `${moment(state.internetTime || "", year)}, not used` }[state.timeSync] || "No answer yet"],
   ];
   for (const [id, rows] of [["info", info], ["about", about]]) {
     $(id).replaceChildren(...rows.flatMap(([name, value]) => [element("dt", { textContent: name }), element("dd", { textContent: value })]));
   }
-  $("hostname").value = state.hostname;
-  previewName();
+  $("refused").hidden = !refused;
 }
+
+$("use-internet-time").onclick = async () => {
+  $("use-internet-time").disabled = true;
+  try {
+    await api("POST", "/api/internet-time");
+    showMessage($("refused-result"), "The clock now uses the internet time.", false);
+  } catch (error) {
+    showMessage($("refused-result"), error.message);
+  }
+  // Not refreshSettings(), which would undo a device name that is not saved yet.
+  try {
+    state = await api("GET", "/api/state");
+    if (state.authorized) drawStatus();
+  } catch { /* The message above says enough. */ }
+  $("use-internet-time").disabled = false;
+};
 
 function previewName() {
   $("name-preview").textContent = `http://${$("hostname").value || "…"}.local`;

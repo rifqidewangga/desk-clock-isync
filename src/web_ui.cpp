@@ -73,6 +73,7 @@ void WebUi::begin() {
     routeProtected("/api/strip", HTTP_GET, &WebUi::getStrip);
     routeProtected("/api/strip", HTTP_POST, &WebUi::postStrip);
     routeProtected("/api/strip/preview", HTTP_POST, &WebUi::postStripPreview);
+    routeProtected("/api/internet-time", HTTP_POST, &WebUi::postInternetTime);
     routeProtected("/api/settings", HTTP_POST, &WebUi::postSettings);
     routeProtected("/api/factory-reset", HTTP_POST, &WebUi::postFactoryReset);
     server_.onNotFound([this] { handleUnknownPath(); });
@@ -235,6 +236,7 @@ void WebUi::getState() {
         out["clockChip"] = describe(local_clock::chip());
         out["timeSync"] = describe(local_clock::lastSync());
         if (local_clock::syncedAt()) out["syncedAt"] = local_clock::isoText(local_clock::syncedAt());
+        if (local_clock::refusedTime()) out["internetTime"] = local_clock::isoText(local_clock::refusedTime());
         if (connectivity_.online()) {
             out["ip"] = WiFi.localIP().toString();
             out["rssi"] = WiFi.RSSI();
@@ -289,6 +291,12 @@ void WebUi::getNetworks() {
 void WebUi::postScan() {
     connectivity_.requestScan();
     sendOk();
+}
+
+void WebUi::postInternetTime() {
+    if (local_clock::useRefusedTime()) return sendOk();
+    if (local_clock::lastSync() == local_clock::Sync::Refused) return sendError(500, "The clock chip did not take the new time.");
+    sendError(409, "There is no refused internet time any more.");
 }
 
 void WebUi::postSettings() {

@@ -8,7 +8,7 @@ admin password as its Wi-Fi password.
 
 | Request | Sign-in | Purpose |
 | --- | --- | --- |
-| `GET /api/state` | no | `mode` (`setup`, `online`, `recovery`), `authorized`, `hostname`, `device`, `version`, `build`. Signed in also `ssid`, `ip`, `rssi`, `uptime` (seconds), `time`, `clockChip` (`ok`, `not set`, `not found`), `timeSync` (`none`, `done`, `refused`), `syncedAt` |
+| `GET /api/state` | no | `mode` (`setup`, `online`, `recovery`), `authorized`, `hostname`, `device`, `version`, `build`. Signed in also `ssid`, `ip`, `rssi`, `uptime` (seconds), `time`, `clockChip` (`ok`, `not set`, `not found`), `timeSync` (`none`, `done`, `refused`), `syncedAt`, and `internetTime` while it is refused |
 | `POST /api/login` | no | `{"password"}`, sets the cookie |
 | `POST /api/logout` | no | Ends this session |
 | `GET /api/brightness` | yes | The brightness, see below, with `now` (`day` or `night`) and `time` |
@@ -21,6 +21,7 @@ admin password as its Wi-Fi password.
 | `POST /api/networks/scan` | yes | Starts a new scan |
 | `POST /api/join` | yes | `{"ssid", "password", "adminPassword"}`. Saved only if it works. The admin password is only used in the first setup |
 | `GET /api/join` | no | `state` (`idle`, `connecting`, `connected`, `failed`), and `error` or `ip` and `hostname` |
+| `POST /api/internet-time` | yes | Sets the clock to the refused `internetTime`. Error 409 if there is none |
 | `POST /api/settings` | yes | `{"hostname"}`, or `{"currentPassword", "newPassword"}` for the admin password |
 | `POST /api/factory-reset` | yes | Erases all settings and restarts |
 

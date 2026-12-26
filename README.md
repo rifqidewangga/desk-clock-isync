@@ -43,10 +43,11 @@ The time never depends on Wi-Fi: the clock chip keeps it.
 ## Time
 
 - The internet corrects the clock chip at every start and then every hour, if they differ by 5 seconds or more.
-- A difference of 5 minutes or more is refused, because the internet can be wrong too. Settings then says so.
+- A difference of 5 minutes or more is refused, because the internet can be wrong too. Settings then shows both times, and
+  a button to use the internet time.
 - If the chip has lost its time (empty battery), the display shows `--:--` until the internet has given it.
-- All times are Western Indonesia Time (`kUtcOffsetSeconds` in `src/local_clock.h`). After changing this, take the battery out of the
-  clock chip for a moment while the clock is unplugged. Otherwise the new time is refused.
+- All times are Western Indonesia Time (`kUtcOffsetSeconds` in `src/local_clock.h`). After changing this, press "Use
+  internet time" in Settings, because the clock chip still has the old local time.
 
 ## Wiring
 
