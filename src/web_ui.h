@@ -11,6 +11,7 @@
 #include "display.h"
 #include "firmware_updater.h"
 #include "lighting.h"
+#include "request_server.h"
 
 // Serves the web page and its JSON API. Everything runs in the main loop.
 class WebUi {
@@ -72,7 +73,7 @@ private:
     Lighting& lighting_;
     Display& display_;
     FirmwareUpdater& updater_;
-    ESP8266WebServer server_{80};
+    esp8266webserver::ESP8266WebServerTemplate<RequestServer> server_{80};
     std::array<Session, 8> sessions_;
     uint8_t failedLogins_ = 0;
     uint32_t loginBlockedAt_ = 0;

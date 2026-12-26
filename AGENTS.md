@@ -3,8 +3,8 @@
 Read `README.md` first: it has the features, the wiring and a map of the code. This file holds what is not obvious from the code.
 
 `src/connectivity.*`, `src/firmware_updater.*`, `lib/firmware_image`, sign-in in `src/web_ui.cpp`, most of `web/index.html` and the browser
-tests come from `../fish-feeder`. A bug found in one is probably in the other too. `connectivity.*` differs only in the hotspot name: keep
-it that way, so the two can be compared.
+tests come from `../fish-feeder`. `src/request_server.*` and `lib/http_request` are the same files in both. A bug found in one is probably
+in the other too. `connectivity.*` differs only in the hotspot name: keep it that way, so the two can be compared.
 
 ## Build and test
 
@@ -45,7 +45,9 @@ There is no way back after a bad update over Wi-Fi, except USB. Try a new versio
 - A new effect needs its name in `lib/led_effects`, in `EFFECTS` in `web/index.html` and in `docs/api.md`.
 - The label `@DESKCLOCK-FW|version|build|` in the firmware is how a file is recognised. `src/firmware_updater.cpp`, `lib/firmware_image` and
   `web/index.html` must agree on it.
-- Keep the check for stalled requests in `WebUi::begin()`. Without it, an upload that is cut off stops the clock until it is unplugged.
+- `ESP8266WebServer` waits for the rest of a request, and nothing else runs meanwhile. `src/request_server.*` therefore collects requests
+  first: do not go back to the plain `ESP8266WebServer`. Only files are read while they arrive. Keep the check for a stalled one in
+  `WebUi::begin()`: without it, an upload that is cut off stops the clock until it is unplugged.
 - Do not change `board_build.ldscript`: the settings would be erased.
 - Never ask for the admin or Wi-Fi password in a chat, and never put one in a file or on a command line. A backup of the flash contains
   both, so never commit one.

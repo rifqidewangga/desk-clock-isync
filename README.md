@@ -79,6 +79,7 @@ make the clock reachable from the internet.
 | --- | --- |
 | `src/main.cpp` | Starts everything, main loop, reset with the FLASH button |
 | `src/connectivity.*` | Wi-Fi, setup and recovery hotspot, captive portal, mDNS |
+| `src/request_server.*` | Collects web requests, so the web server never waits for one |
 | `src/web_ui.*` | Web server, sign-in and JSON API, described in `docs/api.md` |
 | `src/config_store.*` | Settings in flash (LittleFS) |
 | `src/local_clock.*` | Time, from the clock chip and the internet |
@@ -88,6 +89,7 @@ make the clock reachable from the internet.
 | `src/pins.h` | Wiring |
 | `lib/brightness/`, `lib/time_check/` | Rules for night and for time corrections, no Arduino code |
 | `lib/firmware_image/` | Checks firmware files, no Arduino code |
+| `lib/http_request/` | Tells when a web request is complete, no Arduino code |
 | `lib/led_effects/` | Colors and effects of the LED strip, no Arduino code |
 | `lib/Max72xxPanel/` | Copy of the library for the LED matrix |
 | `include/ClockFontRD.h` | The big digits |

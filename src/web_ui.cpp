@@ -100,6 +100,7 @@ void WebUi::loop() {
     handlingRequest_ = true;
     receivedAt_ = millis();
     server_.handleClient();
+    server_.client().finish();
     handlingRequest_ = false;
     if (restartPending_ && millis() - restartRequestedAt_ > kRestartDelayMs) ESP.restart();
 }

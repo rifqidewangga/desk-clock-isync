@@ -5,7 +5,7 @@
 #include "build_info.h"
 
 // The version number of this firmware. Raise it for every release.
-#define FW_VERSION "1.4.0"
+#define FW_VERSION "1.4.1"
 
 namespace {
 
