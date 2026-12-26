@@ -78,6 +78,7 @@
   .colors button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 2px; }
   input[type=color] { width: 4rem; height: 2.75rem; padding: .2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--field); cursor: pointer; }
   .hours { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  progress { display: block; width: 100%; height: .75rem; margin-bottom: 1rem; accent-color: var(--accent); }
   .spinner { width: 2rem; height: 2rem; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 1rem; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
@@ -253,10 +254,24 @@
         <p id="password-result" role="status" hidden></p>
         <button>Change password</button>
       </form>
+      <form class="card" id="update-form">
+        <h2>Software update</h2>
+        <label class="field">Firmware file <small>The file firmware.bin of a new version.</small>
+          <input id="firmware" type="file" accept=".bin" required></label>
+        <p id="update-result" role="status" hidden></p>
+        <button id="install" disabled>Install</button>
+      </form>
       <div class="card row">
         <button id="logout">Sign out</button>
         <button class="danger" id="reset">Erase all settings</button>
       </div>
+    </section>
+
+    <section class="card" id="view-updating" hidden>
+      <h1 id="updating-title"></h1>
+      <progress id="updating-progress" max="1" aria-labelledby="updating-title"></progress>
+      <p id="updating-text" role="status"></p>
+      <button class="primary" id="updating-done" hidden>Continue</button>
     </section>
 
     <section class="card" id="view-erased" hidden>
@@ -763,6 +778,83 @@ $("password-form").onsubmit = async (event) => {
     showMessage($("password-result"), error.message);
   }
 };
+
+/* ---- Software update ---- */
+
+let firmware = null;   // chosen file: {file, version, build}
+
+// Every firmware file contains its name, version and build number, see src/firmware_updater.cpp.
+async function readFirmware(file) {
+  const text = new TextDecoder("latin1").decode(await file.arrayBuffer());
+  const label = text[0] === "\xe9" && text.match(/@DESKCLOCK-FW\|(\d+\.\d+\.\d+)\|([0-9a-f]{12})\|/);
+  return label ? { file, version: label[1], build: label[2] } : null;
+}
+
+$("firmware").onchange = async () => {
+  const file = $("firmware").files[0];
+  firmware = file ? await readFirmware(file).catch(() => null) : null;
+  const installed = firmware && firmware.build === state.build;
+  $("install").disabled = !firmware || installed;
+  showMessage($("update-result"), !file ? "" : !firmware ? "This is not a Desk Clock firmware file. Choose the file named firmware.bin."
+    : installed ? "This is the version that is running now."
+    : `Version ${firmware.version}. Running now: ${state.version}.`, Boolean(file && !firmware));
+};
+
+// Like api(), but shows how much has been sent, which fetch cannot do.
+function sendFirmware(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/update");
+    request.timeout = 300000;
+    request.upload.onprogress = (event) => onProgress(event.loaded / event.total);
+    request.onload = () => {
+      if (request.status === 200) return resolve();
+      let message;
+      try { message = JSON.parse(request.responseText).error; } catch { /* not from this device's API */ }
+      reject(new Error(message || `The device reported an error (${request.status}).`));
+    };
+    request.onerror = request.ontimeout = () => reject(new Error("The connection was lost during the upload. Nothing has changed. Try again."));
+    const form = new FormData();
+    form.append("firmware", file, "firmware.bin");
+    request.send(form);
+  });
+}
+
+function showUpdating(title, text, progress) {
+  $("updating-title").textContent = title;
+  $("updating-text").textContent = text;
+  $("updating-progress").hidden = progress === undefined;
+  if (typeof progress === "number") $("updating-progress").value = progress;
+  else $("updating-progress").removeAttribute("value");
+  $("updating-done").hidden = progress !== undefined;
+}
+
+$("update-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!firmware) return;
+  const { file, version, build } = firmware;
+  const title = `Installing version ${version}`;
+  const sending = "Keep this page open and the device plugged in.";
+  showUpdating(title, sending, 0);
+  show("updating");
+  try {
+    await api("GET", "/api/brightness");   // finds out before the upload if the sign-in has ended
+    await sendFirmware(file, (part) => showUpdating(title, part < 1 ? sending : "Checking the file…", part < 1 ? part : null));
+  } catch (error) {
+    if (view === "login") return;
+    show("settings");
+    return showMessage($("update-result"), error.message);
+  }
+  showUpdating(title, "The device is installing it and restarts. This takes about 30 seconds. Do not unplug it.", null);
+  await sleep(5000);   // long enough that an answer comes from after the restart
+  for (const startedAt = Date.now(); Date.now() - startedAt < 120000; await sleep(2000)) {
+    const reply = await api("GET", "/api/state").catch(() => null);
+    if (reply && reply.build === build) return showUpdating(`Version ${version} is installed`, "You may need to sign in again.");
+    if (reply) return showUpdating("The update did not work", "The device is still running the version it had. Try again.");
+  }
+  showUpdating("The device does not answer", "Check that this phone or computer is on the same network. If it is, unplug the clock, plug it in again and wait a minute. If that does not help, install the firmware over USB.");
+};
+$("updating-done").onclick = () => location.reload();   // the new version can have a new page
 
 $("logout").onclick = async () => {
   await api("POST", "/api/logout").catch(() => {});

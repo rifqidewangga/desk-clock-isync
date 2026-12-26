@@ -1,10 +1,11 @@
 #include "web_ui.h"
 
+#include <Schedule.h>
+
 #include <algorithm>
 #include <climits>
 
 #include "brightness_json.h"
-#include "firmware_info.h"
 #include "local_clock.h"
 #include "strip_json.h"
 #include "web_page.h"
@@ -15,6 +16,8 @@ constexpr const char* kCookie = "dc_session=";
 constexpr uint8_t kMaxFailedLogins = 5;
 constexpr uint32_t kLoginBlockMs = 30000;
 constexpr uint32_t kRestartDelayMs = 1000;
+constexpr uint32_t kStalledMs = 10000;
+constexpr uint32_t kStalledCheckUs = 200000;
 constexpr const char* kWrongBrightness = "The display goes from 0 to 16, the LED strip from 0 to 100, and hours from 0 to 23.";
 constexpr const char* kWrongStrip = "Choose one of the effects, a color such as #ffc946, and a speed from 1 to 10.";
 
@@ -77,14 +80,27 @@ void WebUi::begin() {
     routeProtected("/api/internet-time", HTTP_POST, &WebUi::postInternetTime);
     routeProtected("/api/settings", HTTP_POST, &WebUi::postSettings);
     routeProtected("/api/factory-reset", HTTP_POST, &WebUi::postFactoryReset);
+    server_.on("/api/update", HTTP_POST, [this] { postUpdate(); }, [this] { receiveUpdate(); });
     server_.onNotFound([this] { handleUnknownPath(); });
 
     server_.collectHeaders("Cookie");
     server_.begin();
+
+    // The web server waits for the rest of a file without a time limit. If a phone loses its Wi-Fi in the middle of one, the clock would
+    // stand still until it is unplugged. This function also runs during that wait.
+    schedule_recurrent_function_us(
+        [this] {
+            if (handlingRequest_ && millis() - receivedAt_ > kStalledMs) server_.client().abort();
+            return true;
+        },
+        kStalledCheckUs);
 }
 
 void WebUi::loop() {
+    handlingRequest_ = true;
+    receivedAt_ = millis();
     server_.handleClient();
+    handlingRequest_ = false;
     if (restartPending_ && millis() - restartRequestedAt_ > kRestartDelayMs) ESP.restart();
 }
 
@@ -227,8 +243,8 @@ void WebUi::getState() {
     out["hostname"] = settings.hostname;
     out["device"] = connectivity_.hotspotName();
     // Without login, so that a script can check which firmware is running.
-    out["version"] = firmware::kVersion;
-    out["build"] = firmware::kBuild;
+    out["version"] = FirmwareUpdater::version();
+    out["build"] = FirmwareUpdater::buildId();
     if (allowed) {
         out["ssid"] = settings.ssid;
         out["uptime"] = uint32_t(micros64() / 1000000);
@@ -353,6 +369,42 @@ void WebUi::postFactoryReset() {
 void WebUi::restartSoon() {
     restartPending_ = true;
     restartRequestedAt_ = millis();
+}
+
+// --- Firmware update ------------------------------------------------------------------------
+
+void WebUi::receiveUpdate() {
+    HTTPUpload& upload = server_.upload();
+    receivedAt_ = millis();
+    switch (upload.status) {
+        case UPLOAD_FILE_START:
+            // The setup hotspot is open to everyone nearby, so there are no updates before the setup is done.
+            // A refused file is still read to the end, because a browser only shows the reply after sending everything.
+            updateStarted_ = store_.settings().configured() && authorized();
+            if (updateStarted_) updater_.start(upload.contentLength);
+            break;
+        case UPLOAD_FILE_WRITE:
+            if (!updateStarted_) break;
+            updater_.write(upload.buf, upload.currentSize);
+            if (!updater_.error()) display_.showUpdate(upload.totalSize * 100 / upload.contentLength);
+            break;
+        case UPLOAD_FILE_ABORTED:
+            if (updateStarted_) updater_.cancel();
+            updateStarted_ = false;
+            break;
+        case UPLOAD_FILE_END:
+            break;
+    }
+}
+
+void WebUi::postUpdate() {
+    if (!store_.settings().configured()) return sendError(403, "Finish the setup first.");
+    if (!authorized()) return sendError(401, "Please sign in.");
+    if (!updateStarted_) return sendError(400, "No firmware file arrived.");
+    updateStarted_ = false;
+    if (!updater_.finish()) return sendError(400, updater_.error());
+    restartSoon();
+    sendOk();
 }
 
 // --- Brightness -----------------------------------------------------------------------------

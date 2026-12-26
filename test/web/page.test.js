@@ -1,10 +1,15 @@
 "use strict";
 // Opens web/index.html in Chrome and uses it like a person would, against fake_device.js.
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { after, before, describe, test } = require("node:test");
 const puppeteer = require("puppeteer-core");
-const { FakeDevice } = require("./fake_device.js");
+const { FakeDevice, makeFirmware } = require("./fake_device.js");
 
+const BUILD_FOLDER = path.join(__dirname, "../../.pio/build");
+const files = fs.mkdtempSync(path.join(os.tmpdir(), "desk-clock-test-"));
 let browser;
 
 before(async () => {
@@ -12,11 +17,14 @@ before(async () => {
   browser = await puppeteer.launch(chrome ? { executablePath: chrome } : { channel: "chrome" });
 });
 
-after(() => browser?.close());
+after(async () => {
+  await browser?.close();
+  fs.rmSync(files, { recursive: true, force: true });
+});
 
 // Every test gets its own device and its own browser profile, so they can run at the same time.
 function pageTest(name, setUp, run) {
-  test(name, async () => {
+  test(name, async (t) => {
     const device = await new FakeDevice().start();
     Object.assign(device, setUp);
     const context = await browser.createBrowserContext();
@@ -28,7 +36,7 @@ function pageTest(name, setUp, run) {
       await page.setViewport({ width: 390, height: 844 });
       if (device.mode === "online" && device.session) await page.setCookie({ name: "dc_session", value: device.session, url: device.url });
       await page.goto(device.url);
-      await run(new Screen(page), device);
+      await run(new Screen(page), device, t);
       assert.deepEqual(problems, [], "script errors");
     } finally {
       await context.close();
@@ -67,12 +75,21 @@ class Screen {
     await this.page.focus(selector);
     for (let i = 0; i < times; i++) await this.page.keyboard.press(key);
   }
+  async chooseFile(file) {
+    await (await this.page.$("#firmware")).uploadFile(file);
+  }
   async fitsWidth() {
     assert.ok(await this.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways");
   }
 }
 
 const brightnessLoaded = (screen) => screen.untilText("#now", "on the clock");
+
+function firmwareFile(name, content) {
+  const file = path.join(files, name);
+  fs.writeFileSync(file, content);
+  return file;
+}
 
 describe("web page", { concurrency: 6 }, () => {
   pageTest("first setup, from the hotspot to signing in", { mode: "setup", session: "", ssid: "" }, async (screen, device) => {
@@ -354,5 +371,84 @@ describe("web page", { concurrency: 6 }, () => {
     await screen.page.setViewport({ width: 1100, height: 800 });
     await screen.fitsWidth();
     assert.notEqual(await background(), light);
+  });
+
+  pageTest("only firmware for this device can be chosen", {}, async (screen, device) => {
+    await screen.openSettings();
+    assert.equal(await screen.count("#install:disabled"), 1);
+    const label = makeFirmware("1.1.0", device.nextBuild);
+    const refused = {
+      "other.bin": makeFirmware("x", device.nextBuild),
+      "start.bin": Buffer.from(label).fill(0xaa, 0, 1),
+      "empty.bin": Buffer.alloc(0),
+    };
+    for (const [name, content] of Object.entries(refused)) {
+      await screen.chooseFile(firmwareFile(`next-${name}`, label));
+      await screen.untilText("#update-result", "Version 1.1.0. Running now: 1.0.0.");
+      await screen.chooseFile(firmwareFile(name, content));
+      await screen.untilText("#update-result", "not a Desk Clock firmware file");
+      assert.equal(await screen.count("#install:disabled"), 1, name);
+    }
+    await screen.chooseFile(firmwareFile("same.bin", makeFirmware(device.version, device.build)));
+    await screen.untilText("#update-result", "running now");
+    assert.equal(await screen.count("#install:disabled"), 1, "the running version");
+  });
+
+  pageTest("firmware built by PlatformIO is recognised", {}, async (screen, device, t) => {
+    const built = ["nodemcuv2", "ota"].map((name) => path.join(BUILD_FOLDER, name, "firmware.bin")).find(fs.existsSync);
+    if (!built) return t.skip("run \"pio run\" first");
+    await screen.openSettings();
+    await screen.chooseFile(built);
+    await screen.until(() => !document.querySelector("#install").disabled);
+    assert.match(await screen.text("#update-result"), /^Version \d+\.\d+\.\d+\. Running now/);
+  });
+
+  const install = async (screen, device) => {
+    await screen.openSettings();
+    // About the speed of the real device, so that the progress can be seen.
+    await screen.page.emulateNetworkConditions({ upload: 350000, download: 1000000, latency: 5 });
+    const content = makeFirmware(device.nextVersion, device.nextBuild);
+    await screen.chooseFile(firmwareFile(`${device.url.replace(/\D/g, "")}.bin`, content));
+    await screen.until(() => !document.querySelector("#install").disabled);
+    await screen.click("#install");
+    return content;
+  };
+
+  pageTest("installing an update", {}, async (screen, device) => {
+    const content = await install(screen, device);
+    await screen.until(() => {
+      const { value } = document.querySelector("#updating-progress");
+      return value > 0.05 && value < 1;
+    });
+    await screen.fitsWidth();
+    await screen.untilText("#updating-text", "restarts");
+    assert.ok(device.received.includes(content), "the file arrives unchanged");
+    assert.equal(await screen.count("#updating-progress[value]"), 0, "no percentage while waiting");
+    await screen.see("#updating-done");
+    assert.equal(await screen.text("#updating-title"), "Version 1.1.0 is installed");
+    await screen.click("#updating-done");
+    await screen.see("#view-login");
+  });
+
+  pageTest("an update that the device refuses", { update: "The file is damaged or incomplete. Build or download it again." }, async (screen, device) => {
+    await install(screen, device);
+    await screen.untilText("#update-result", "The file is damaged");
+    await screen.see("#view-settings");
+  });
+
+  pageTest("an upload that is cut off", { update: "is cut off" }, async (screen, device) => {
+    await install(screen, device);
+    await screen.untilText("#update-result", "The connection was lost");
+    await screen.see("#view-settings");
+  });
+
+  pageTest("an update after the sign-in has ended", {}, async (screen, device) => {
+    await screen.openSettings();
+    device.session = "";
+    await screen.chooseFile(firmwareFile("expired.bin", makeFirmware(device.nextVersion, device.nextBuild)));
+    await screen.until(() => !document.querySelector("#install").disabled);
+    await screen.click("#install");
+    await screen.see("#view-login");
+    assert.equal(device.received.length, 0, "nothing is sent before signing in");
   });
 });

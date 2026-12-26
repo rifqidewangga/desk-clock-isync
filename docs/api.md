@@ -23,6 +23,7 @@ admin password as its Wi-Fi password.
 | `GET /api/join` | no | `state` (`idle`, `connecting`, `connected`, `failed`), and `error` or `ip` and `hostname` |
 | `POST /api/internet-time` | yes | Sets the clock to the refused `internetTime`. Error 409 if there is none |
 | `POST /api/settings` | yes | `{"hostname"}`, `{"utcOffset"}`, or `{"currentPassword", "newPassword"}` for the admin password |
+| `POST /api/update` | yes | Installs a firmware file, sent as a form (`multipart/form-data`), and restarts. The clock stands still while it arrives |
 | `POST /api/factory-reset` | yes | Erases all settings and restarts |
 
 Moments such as `time` are local time, for example `2026-12-26T18:00:00`. They are left out while they are not known.
@@ -48,3 +49,4 @@ Moments such as `time` are local time, for example `2026-12-26T18:00:00`. They a
 `curl` asks for the password, so it does not end up in the shell history:
 
     curl -u admin -H "Content-Type: application/json" -d '{"night":{"strip":20}}' http://desk-clock.local/api/brightness
+    curl -u admin -H "Expect:" -F "firmware=@.pio/build/nodemcuv2/firmware.bin" http://desk-clock.local/api/update

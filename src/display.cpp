@@ -68,6 +68,15 @@ void Display::loop() {
     }
 }
 
+void Display::showUpdate(int percent) {
+    const String text = String(percent) + "%";
+    matrix().setIntensity(std::max<int>(lighting_.level().display, 1) - 1);
+    matrix().fillScreen(0);
+    const int left = (matrix().width() - int(text.length()) * kLetterWidth + 1) / 2;
+    for (int i = 0; i < int(text.length()); i++) matrix().drawChar(left + i * kLetterWidth, 0, text[i], 1, 0, 1);
+    matrix().write();
+}
+
 // Each is shown once, except the one that is needed for the setup.
 String Display::nextMessage() {
     if (!store_.settings().configured()) {

@@ -3,7 +3,7 @@
 #include "config_store.h"
 #include "connectivity.h"
 #include "display.h"
-#include "firmware_info.h"
+#include "firmware_updater.h"
 #include "led_strip.h"
 #include "lighting.h"
 #include "local_clock.h"
@@ -20,7 +20,8 @@ Connectivity connectivity(store);
 Lighting lighting(store);
 Display display(store, connectivity, lighting);
 LedStrip strip(lighting);
-WebUi webUi(store, connectivity, lighting);
+FirmwareUpdater updater;
+WebUi webUi(store, connectivity, lighting, display, updater);
 
 // Pressing the FLASH button soon after the start, and holding it for 5 seconds, erases all settings.
 // The button is on the data wire of the LED strip, so the strip has to wait until this is over.
@@ -48,7 +49,8 @@ void checkResetButton() {
 
 void setup() {
     Serial.begin(115200);
-    Serial.printf("\n\nDesk Clock, version %s, build %s\n", firmware::kVersion, firmware::kBuild);
+    Serial.printf("\n\nDesk Clock, version %s, build %s\n", FirmwareUpdater::version().c_str(),
+                  FirmwareUpdater::buildId().c_str());
     pinMode(pins::kFlashButton, INPUT_PULLUP);
     store.begin();
     display.begin();

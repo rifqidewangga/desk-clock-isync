@@ -14,6 +14,8 @@ public:
 
     void begin();
     void loop();
+    // While new firmware arrives, loop() does not run and the time would stand still. This stays until loop() runs again.
+    void showUpdate(int percent);
 
 private:
     String nextMessage();

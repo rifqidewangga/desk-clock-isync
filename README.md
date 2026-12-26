@@ -28,8 +28,8 @@ Settings are saved only after the connection works. The setup hotspot is open un
   shows your choice for 10 seconds, also while the strip is off. Bright colors such as white are limited to the power that warm white needs
   at 100%, so the power supply does not have to deliver more.
 - Nothing is kept until you press Save.
-- **Settings:** Wi-Fi, firmware version, state of the clock chip and the internet time, time zone, device name, admin password, erase
-  everything.
+- **Settings:** Wi-Fi, firmware version, state of the clock chip and the internet time, time zone, device name, admin password, software
+  update, erase everything.
 
 ## Wi-Fi problems
 
@@ -40,6 +40,17 @@ Settings are saved only after the connection works. The setup hotspot is open un
 | Admin password lost, or start again | Unplug the clock and plug it in again. Within 5 seconds, press the FLASH button on the board and hold it for 5 seconds. This erases all settings. |
 
 The time never depends on Wi-Fi: the clock chip keeps it.
+
+## Update over Wi-Fi
+
+First raise the version number in `src/firmware_updater.cpp`. Then either:
+
+- From the terminal: `pio run -e ota -t upload`. It builds the firmware, asks for the admin password and installs it.
+- From the web page: run `pio run`, then open Settings, Software update, and choose `.pio/build/nodemcuv2/firmware.bin`.
+
+The display shows how much has arrived. Settings are kept. A wrong, damaged or interrupted file changes nothing. The ESP8266 does not keep
+the old version, so firmware that is complete but does not work has to be replaced over USB. Versions before 1.4.0 can only be installed
+over USB.
 
 ## Time
 
@@ -59,7 +70,8 @@ The time never depends on Wi-Fi: the clock chip keeps it.
 
 ## Security
 
-The page uses plain HTTP, and passwords are stored unencrypted in flash. Do not make the clock reachable from the internet.
+Anyone who has the admin password can install firmware. The page uses plain HTTP, and passwords are stored unencrypted in flash. Do not
+make the clock reachable from the internet.
 
 ## Code
 
@@ -72,8 +84,10 @@ The page uses plain HTTP, and passwords are stored unencrypted in flash. Do not 
 | `src/local_clock.*` | Time, from the clock chip and the internet |
 | `src/lighting.*` | Chooses the brightness and the look of this moment, and previews |
 | `src/display.*`, `src/led_strip.*` | LED matrix and LED strip |
-| `src/firmware_info.h`, `src/pins.h` | Version number, wiring |
+| `src/firmware_updater.*` | Version number and updates over Wi-Fi |
+| `src/pins.h` | Wiring |
 | `lib/brightness/`, `lib/time_check/` | Rules for night and for time corrections, no Arduino code |
+| `lib/firmware_image/` | Checks firmware files, no Arduino code |
 | `lib/led_effects/` | Colors and effects of the LED strip, no Arduino code |
 | `lib/Max72xxPanel/` | Copy of the library for the LED matrix |
 | `include/ClockFontRD.h` | The big digits |

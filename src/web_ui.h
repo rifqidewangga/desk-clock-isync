@@ -8,13 +8,15 @@
 
 #include "config_store.h"
 #include "connectivity.h"
+#include "display.h"
+#include "firmware_updater.h"
 #include "lighting.h"
 
 // Serves the web page and its JSON API. Everything runs in the main loop.
 class WebUi {
 public:
-    WebUi(ConfigStore& store, Connectivity& connectivity, Lighting& lighting)
-        : store_(store), connectivity_(connectivity), lighting_(lighting) {}
+    WebUi(ConfigStore& store, Connectivity& connectivity, Lighting& lighting, Display& display, FirmwareUpdater& updater)
+        : store_(store), connectivity_(connectivity), lighting_(lighting), display_(display), updater_(updater) {}
 
     void begin();
     void loop();
@@ -47,6 +49,8 @@ private:
     void postInternetTime();
     void postSettings();
     void postFactoryReset();
+    void receiveUpdate();
+    void postUpdate();
     void handleUnknownPath();
 
     bool authorized();
@@ -66,10 +70,15 @@ private:
     ConfigStore& store_;
     Connectivity& connectivity_;
     Lighting& lighting_;
+    Display& display_;
+    FirmwareUpdater& updater_;
     ESP8266WebServer server_{80};
     std::array<Session, 8> sessions_;
     uint8_t failedLogins_ = 0;
     uint32_t loginBlockedAt_ = 0;
+    bool updateStarted_ = false;
+    bool handlingRequest_ = false;
+    uint32_t receivedAt_ = 0;
     bool restartPending_ = false;
     uint32_t restartRequestedAt_ = 0;
 };

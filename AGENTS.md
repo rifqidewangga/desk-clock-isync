@@ -2,27 +2,31 @@
 
 Read `README.md` first: it has the features, the wiring and a map of the code. This file holds what is not obvious from the code.
 
-`src/connectivity.*`, sign-in in `src/web_ui.cpp`, most of `web/index.html` and the browser tests come from `../fish-feeder`. A bug found
-in one is probably in the other too. `connectivity.*` differs only in the hotspot name: keep it that way, so the two can be compared.
+`src/connectivity.*`, `src/firmware_updater.*`, `lib/firmware_image`, sign-in in `src/web_ui.cpp`, most of `web/index.html` and the browser
+tests come from `../fish-feeder`. A bug found in one is probably in the other too. `connectivity.*` differs only in the hotspot name: keep
+it that way, so the two can be compared.
 
 ## Build and test
 
 | What | Command |
 | --- | --- |
-| Firmware | `pio run` |
+| Firmware | `pio run` (before the tests, because they also check this file) |
 | Unit tests | `test/run_in_docker.sh`, or `pio test -e native` with `g++` on the PC |
 | Web page | `cd test/web && npm ci && npm test` (Node 22 or later, Google Chrome) |
 | Which firmware is running | `curl http://desk-clock.local/api/state`, works without signing in |
 
 - `build` in that answer and in the serial log changes with every change of the source code. Compare it to be sure that the new firmware runs.
 - When the API in `src/web_ui.cpp` changes, change `test/web/fake_device.js` and `docs/api.md` too.
-- For a release, raise `FW_VERSION` in `src/firmware_info.h`.
-- A build and these tests do not prove that Wi-Fi, the display or the LED strip works. Say which of these was tried on the real clock.
+- For a release, raise `FW_VERSION` in `src/firmware_updater.cpp`.
+- A build and these tests do not prove that Wi-Fi, an update, the display or the LED strip works. Say which of these was tried on the real
+  clock.
 
 ## Before flashing
 
 The fish feeder has the same kind of board and also appears as `/dev/ttyUSB0`. Check the chip ID with `esptool.py chip_id`: the clock's
 ends in `BA77`, the feeder's in `C062`. `pio run -t upload` keeps the settings, `pio run -t erase` removes them.
+
+There is no way back after a bad update over Wi-Fi, except USB. Try a new version on USB first if you can.
 
 ## Rules
 
@@ -39,6 +43,9 @@ ends in `BA77`, the feeder's in `C062`. `pio run -t upload` keeps the settings, 
 - `lib/led_effects` gives the exact values for the LEDs. Do not use FastLED's brightness, correction or temperature: they round dim colors
   down, and warm white became red. Keep the power limit in `render()` too: white at 100% would need almost twice the current of warm white.
 - A new effect needs its name in `lib/led_effects`, in `EFFECTS` in `web/index.html` and in `docs/api.md`.
+- The label `@DESKCLOCK-FW|version|build|` in the firmware is how a file is recognised. `src/firmware_updater.cpp`, `lib/firmware_image` and
+  `web/index.html` must agree on it.
+- Keep the check for stalled requests in `WebUi::begin()`. Without it, an upload that is cut off stops the clock until it is unplugged.
 - Do not change `board_build.ldscript`: the settings would be erased.
 - Never ask for the admin or Wi-Fi password in a chat, and never put one in a file or on a command line. A backup of the flash contains
   both, so never commit one.
