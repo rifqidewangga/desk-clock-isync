@@ -63,6 +63,11 @@
 
   fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; min-width: 0; }
   legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
+  .option { display: flex; gap: .7rem; align-items: flex-start; margin-bottom: .6rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .option:has(input:checked) { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+  .option input { flex: none; width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: var(--accent); }
+  .option span { font-weight: 600; }
+  .option small { display: block; font-weight: 400; color: var(--muted); }
   .slider { display: block; margin-bottom: .75rem; }
   .slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
   input[type=range] { display: block; width: 100%; height: 2.25rem; margin: 0; accent-color: var(--accent); }
@@ -108,25 +113,37 @@
       <h1 id="wifi-title"></h1>
       <p class="muted" id="wifi-intro"></p>
       <form class="card" id="wifi-form">
-        <div class="row between" style="margin-bottom: .5rem">
-          <h2 id="networks-label">Wi-Fi network</h2>
-          <button type="button" class="plain" id="scan">Scan again</button>
+        <fieldset id="use-field">
+          <legend>How do you want to use it?</legend>
+          <label class="option"><input type="radio" name="use" value="wifi" checked>
+            <span>With Wi-Fi<small>Recommended. The internet keeps the time right, and this page opens in your own network.</small></span></label>
+          <label class="option"><input type="radio" name="use" value="offline">
+            <span>Without Wi-Fi<small>For a place without internet. The time comes from this phone. Everything else works the same.</small></span></label>
+        </fieldset>
+        <div id="network-fields">
+          <div class="row between" style="margin-bottom: .5rem">
+            <h2 id="networks-label">Wi-Fi network</h2>
+            <button type="button" class="plain" id="scan">Scan again</button>
+          </div>
+          <p class="muted small">Only 2.4 GHz networks are listed, because this device cannot use 5 GHz.</p>
+          <ul class="networks" id="networks" aria-labelledby="networks-label"></ul>
+          <label class="field" id="ssid-field" hidden>Network name
+            <input id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="field" id="wifi-password-field" hidden>Wi-Fi password
+            <input id="wifi-password" type="password" maxlength="64" autocomplete="off">
+          </label>
         </div>
-        <ul class="networks" id="networks" aria-labelledby="networks-label"></ul>
-        <label class="field" id="ssid-field" hidden>Network name
-          <input id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
-        </label>
-        <label class="field" id="wifi-password-field" hidden>Wi-Fi password
-          <input id="wifi-password" type="password" maxlength="64" autocomplete="off">
-        </label>
         <label class="field" id="admin-field" hidden>Admin password
           <small>Choose one for this page, at least 8 characters. You will need it to sign in.</small>
           <input id="admin-password" type="password" minlength="8" maxlength="63" autocomplete="new-password">
         </label>
-        <label class="check"><input type="checkbox" id="show-passwords"> Show passwords</label>
+        <label class="check" id="show-passwords-field"><input type="checkbox" id="show-passwords"> Show passwords</label>
+        <p id="use-note" hidden>After this, the device has its own Wi-Fi network, <strong id="use-device"></strong>. Join it with the admin password and open
+          <a href="http://192.168.77.1">http://192.168.77.1</a>, now or whenever you want to change something.</p>
         <p class="bad" id="wifi-error" role="alert" hidden></p>
         <div class="row">
-          <button class="primary">Connect</button>
+          <button class="primary" id="connect">Connect</button>
           <button type="button" id="wifi-cancel" data-go="settings" hidden>Cancel</button>
         </div>
       </form>
@@ -145,6 +162,18 @@
       <p>The device is now on <strong id="joined-ssid"></strong>. Connect to that network too, then open one of these addresses:</p>
       <p><a id="joined-name"></a><br><a id="joined-ip"></a></p>
       <p class="muted small">Save the page as a bookmark. The setup hotspot turns itself off in about a minute.</p>
+    </section>
+
+    <section class="card" id="view-standalone" hidden>
+      <h1>Ready, without Wi-Fi</h1>
+      <p id="standalone-time"></p>
+      <p>The clock now has its own Wi-Fi network. To open this page again, now or later:</p>
+      <ol>
+        <li>Join the Wi-Fi network <strong id="standalone-device"></strong>. The password is the admin password.</li>
+        <li>If your phone says that there is no internet, stay connected.</li>
+        <li>Open <a href="http://192.168.77.1">http://192.168.77.1</a>.</li>
+      </ol>
+      <p class="muted small">Save the page as a bookmark. To use Wi-Fi after all, open Settings there.</p>
     </section>
 
     <section id="view-login" hidden>
@@ -227,6 +256,12 @@
           <button class="primary" id="use-internet-time">Use internet time</button>
         </div>
         <p id="refused-result" style="margin: 1rem 0 0" role="status" hidden></p>
+      </div>
+      <div class="card">
+        <h2>Set the time</h2>
+        <p>The internet does this by itself. Where there is no Wi-Fi, use the time of the phone or computer that shows this page.</p>
+        <p id="time-result" role="status" hidden></p>
+        <button id="set-time">Use this phone's time</button>
       </div>
       <form class="card" id="zone-form">
         <h2>Time zone</h2>
@@ -352,7 +387,7 @@ async function start() {
   }
   $("offline").hidden = true;
   if (!state.authorized) show("login");
-  else if (state.mode === "online") show("brightness");
+  else if (state.mode === "online" || state.mode === "offline") show("brightness");
   else openWifi();
 }
 
@@ -360,18 +395,53 @@ async function start() {
 
 function openWifi(error = "") {
   const text = {
-    setup: ["Set up Desk Clock", "Choose your Wi-Fi network. Only 2.4 GHz networks are listed, because this device cannot use 5 GHz."],
+    setup: ["Set up Desk Clock", "It works with and without Wi-Fi. You can change this later."],
     recovery: ["Wi-Fi is not connected", `The device cannot reach "${state.ssid}" and keeps trying. If the network changed, choose the new one here.`],
     online: ["Change Wi-Fi", `Now on "${state.ssid}". If the new network does not work, the device returns to this one.`],
+    offline: ["Connect to Wi-Fi", "Choose your network. If it does not work, nothing changes."],
   }[state.mode];
   $("wifi-title").textContent = text[0];
   $("wifi-intro").textContent = text[1];
   $("admin-field").hidden = state.mode !== "setup";
   $("admin-password").required = state.mode === "setup";
-  $("wifi-cancel").hidden = state.mode !== "online";
+  $("wifi-cancel").hidden = state.mode !== "online" && state.mode !== "offline";
+  $("use-field").hidden = state.mode === "offline";
+  document.querySelector("[name=use][value=wifi]").checked = true;
+  chooseUse();
   showMessage($("wifi-error"), error);
   show("wifi");
   loadNetworks(state.mode !== "setup");
+}
+
+const withoutWifi = () => document.querySelector("[name=use]:checked").value === "offline";
+
+function chooseUse() {
+  $("network-fields").hidden = withoutWifi();
+  // Before the button is pressed, because the setup window of a phone closes when the hotspot starts again with its password.
+  $("use-note").hidden = !withoutWifi();
+  $("use-device").textContent = state.device;
+  $("show-passwords-field").hidden = withoutWifi() && state.mode !== "setup";
+  $("connect").textContent = !withoutWifi() ? "Connect" : state.mode === "setup" ? "Finish" : "Use without Wi-Fi";
+  showMessage($("wifi-error"), "");
+}
+for (const option of document.querySelectorAll("[name=use]")) option.onchange = chooseUse;
+
+const phoneTime = () => Math.round(Date.now() / 1000);   // in UTC, so the time zone of the phone does not matter
+
+function timeText({ time, kept }) {
+  return `The clock now says ${moment(time)}.${kept ? "" : " But the clock chip does not work, so the time is lost without power."}`;
+}
+
+async function useWithoutWifi() {
+  let reply;
+  try {
+    reply = await api("POST", "/api/offline", { adminPassword: $("admin-password").value, utc: phoneTime() });
+  } catch (error) {
+    return showMessage($("wifi-error"), error.message);
+  }
+  showMessage($("standalone-time"), timeText(reply), !reply.kept);
+  $("standalone-device").textContent = state.device;
+  show("standalone");
 }
 
 let loadingNetworks = false;
@@ -437,6 +507,7 @@ $("show-passwords").onchange = (event) => {
 
 $("wifi-form").onsubmit = async (event) => {
   event.preventDefault();
+  if (withoutWifi()) return useWithoutWifi();
   if (!selected) return showMessage($("wifi-error"), "Choose a Wi-Fi network from the list.");
   const ssid = selected.other ? $("ssid").value : selected.ssid;
   const password = selected.security === "open" ? "" : $("wifi-password").value;
@@ -704,6 +775,7 @@ async function refreshSettings() {
   }
   if (!state.authorized) return show("login");
   showMessage($("refused-result"), "");
+  showMessage($("time-result"), "");
   showMessage($("zone-result"), "");
   drawStatus();
   drawUtcOffsets(state.utcOffset);
@@ -712,20 +784,25 @@ async function refreshSettings() {
 }
 
 function drawStatus() {
+  const offline = state.mode === "offline";
+  $("change-wifi").textContent = offline ? "Connect to Wi-Fi" : "Change Wi-Fi";
+  $("name-form").hidden = offline;   // the name is only for an address on your network
   const refused = state.timeSync === "refused";
   const year = refused ? "numeric" : undefined;   // the difference can be a whole year
   const days = Math.floor(state.uptime / 86400), hours = Math.floor(state.uptime / 3600) % 24, minutes = Math.floor(state.uptime / 60) % 60;
   const info = [
-    ["Wi-Fi", state.ip ? `${state.ssid} (${signalText(state.rssi).toLowerCase()} signal)` : `${state.ssid}, not connected`],
-    ["IP address", state.ip || "None"],
+    ...(offline ? [["Wi-Fi", "Not used"], ["Own network", state.device], ["Address", "http://192.168.77.1"]] : [
+      ["Wi-Fi", state.ip ? `${state.ssid} (${signalText(state.rssi).toLowerCase()} signal)` : `${state.ssid}, not connected`],
+      ["IP address", state.ip || "None"],
+    ]),
     ["Running for", days ? `${days} d ${hours} h` : hours ? `${hours} h ${minutes} min` : `${minutes} min`],
   ];
   const about = [
     ["Firmware version", state.version],
     ["Build", state.build],
     ["Time", state.time ? moment(state.time, year) : "Not known yet"],
-    ["Clock chip", { ok: "Working", "not set": "Waiting for the internet to set it" }[state.clockChip] || "Not found. Check its wires."],
-    ["Internet time", { done: `Last checked ${moment(state.syncedAt || "")}`, refused: `${moment(state.internetTime || "", year)}, not used` }[state.timeSync] || "No answer yet"],
+    ["Clock chip", { ok: "Working", "not set": "Waiting for the time" }[state.clockChip] || "Not found. Check its wires."],
+    ...(offline ? [] : [["Internet time", { done: `Last checked ${moment(state.syncedAt || "")}`, refused: `${moment(state.internetTime || "", year)}, not used` }[state.timeSync] || "No answer yet"]]),
   ];
   for (const [id, rows] of [["info", info], ["about", about]]) {
     $(id).replaceChildren(...rows.flatMap(([name, value]) => [element("dt", { textContent: name }), element("dd", { textContent: value })]));
@@ -741,12 +818,28 @@ $("use-internet-time").onclick = async () => {
   } catch (error) {
     showMessage($("refused-result"), error.message);
   }
-  // Not refreshSettings(), which would undo what is not saved yet.
+  await updateStatus();
+  $("use-internet-time").disabled = false;
+};
+
+// Not refreshSettings(), which would undo what is not saved yet.
+async function updateStatus() {
   try {
     state = await api("GET", "/api/state");
     if (state.authorized) drawStatus();
-  } catch { /* The message above says enough. */ }
-  $("use-internet-time").disabled = false;
+  } catch { /* The message on the page says enough. */ }
+}
+
+$("set-time").onclick = async () => {
+  $("set-time").disabled = true;
+  try {
+    const reply = await api("POST", "/api/time", { utc: phoneTime() });
+    showMessage($("time-result"), timeText(reply), !reply.kept);
+  } catch (error) {
+    showMessage($("time-result"), error.message);
+  }
+  await updateStatus();
+  $("set-time").disabled = false;
 };
 
 function previewName() {
@@ -773,7 +866,8 @@ $("password-form").onsubmit = async (event) => {
   try {
     await api("POST", "/api/settings", { currentPassword: $("current-password").value, newPassword: $("new-password").value });
     event.target.reset();
-    showMessage($("password-result"), "Password changed. Other browsers were signed out.", false);
+    showMessage($("password-result"), state.mode === "online" ? "Password changed. Other browsers were signed out."
+      : `Password changed. Now join the Wi-Fi network ${state.device} again, with the new password.`, false);
   } catch (error) {
     showMessage($("password-result"), error.message);
   }

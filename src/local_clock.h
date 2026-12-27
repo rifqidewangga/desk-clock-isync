@@ -2,15 +2,19 @@
 
 #include <Arduino.h>
 
-// The time. It comes from the clock chip (DS3231), which has a battery, and the internet corrects that chip every hour.
+// The time. It comes from the clock chip (DS3231), which has a battery, and the internet corrects that chip every hour. Without internet,
+// the user can set it.
 // Nothing here waits for the internet.
 namespace local_clock {
 
 constexpr bool isUtcOffset(int minutes) { return minutes >= -12 * 60 && minutes <= 14 * 60 && minutes % 15 == 0; }
 
+// Times that can be set by hand. The clock chip only has two digits for the year.
+constexpr bool canBeSet(uint32_t utc) { return utc >= 1767225600 && utc < 4102444800; }  // 2026 to 2099
+
 enum class Chip : uint8_t {
     NotFound,
-    NotSet,  // it lost power, so its time cannot be used until the internet has set it
+    NotSet,  // it lost power, so its time cannot be used until the internet or the user has set it
     Working,
 };
 
@@ -26,7 +30,11 @@ void loop();
 // The time zone, in minutes ahead of UTC. Can be changed at any time.
 void setUtcOffset(int minutes);
 
-// Without a working chip, the time is only known once the internet has given it.
+// For the user, where there is no internet. Returns false if the clock chip works but did not take the time. If chip() is not Working after
+// this, the time is lost at the next restart.
+bool setTime(uint32_t utc);
+
+// Without a working chip, the time is only known once the internet or the user has given it.
 bool known();
 // Seconds since 1970, local time. Only useful if known().
 uint32_t now();

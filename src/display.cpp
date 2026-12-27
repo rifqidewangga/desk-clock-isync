@@ -97,7 +97,7 @@ String Display::nextMessage() {
         recoveryShown_ = false;
     } else if (!recoveryShown_) {
         recoveryShown_ = true;
-        return "No Wi-Fi. To change it, join " + connectivity_.hotspotName();
+        return (store_.settings().offline ? "Settings: join Wi-Fi " : "No Wi-Fi. To change it, join ") + connectivity_.hotspotName();
     }
     return "";
 }

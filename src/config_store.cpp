@@ -21,6 +21,7 @@ void ConfigStore::begin() {
         Serial.printf("Error: The settings are unreadable: %s\n", error.c_str());
         return;
     }
+    settings_.offline = doc["offline"] | false;
     settings_.ssid = doc["ssid"] | "";
     settings_.wifiPassword = doc["wifiPassword"] | "";
     settings_.hostname = doc["hostname"] | settings_.hostname.c_str();
@@ -35,6 +36,7 @@ void ConfigStore::begin() {
 
 bool ConfigStore::save(const Settings& next) {
     JsonDocument doc;
+    doc["offline"] = next.offline;
     doc["ssid"] = next.ssid;
     doc["wifiPassword"] = next.wifiPassword;
     doc["hostname"] = next.hostname;
@@ -56,8 +58,17 @@ bool ConfigStore::save(const Settings& next) {
 
 bool ConfigStore::saveWifi(const String& ssid, const String& password, const String& adminPassword) {
     Settings next = settings_;
+    next.offline = false;
     next.ssid = ssid;
     next.wifiPassword = password;
+    if (!adminPassword.isEmpty()) next.adminPassword = adminPassword;
+    return save(next);
+}
+
+bool ConfigStore::saveOffline(const String& adminPassword) {
+    Settings next = settings_;
+    next.offline = true;
+    next.ssid = next.wifiPassword = "";
     if (!adminPassword.isEmpty()) next.adminPassword = adminPassword;
     return save(next);
 }

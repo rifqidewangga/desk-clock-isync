@@ -11,7 +11,7 @@ const IPAddress kHotspotIp(192, 168, 77, 1);
 const IPAddress kHotspotMask(255, 255, 255, 0);
 
 // Lets the browser receive the reply before the radio changes network.
-constexpr uint32_t kJoinDelayMs = 700;
+constexpr uint32_t kReplyDelayMs = 700;
 constexpr uint32_t kJoinTimeoutMs = 25000;
 constexpr uint32_t kJoinMaxFailures = 2;
 constexpr uint32_t kJoinRetryDelayMs = 1000;
@@ -50,10 +50,8 @@ void Connectivity::begin() {
     WiFi.setAutoReconnect(false);
 
     onlineChangedAt_ = millis();
-    if (!store_.settings().configured()) {
-        startHotspot();
-        requestScan();
-    }
+    if (store_.settings().ssid.isEmpty()) startHotspot();  // for the setup, or because it is used without Wi-Fi
+    if (!store_.settings().configured()) requestScan();
 }
 
 void Connectivity::loop() {
@@ -74,6 +72,12 @@ void Connectivity::loop() {
         }
     }
 
+    if (hotspotRestartPending_ && now - hotspotRestartAt_ >= kReplyDelayMs) {
+        hotspotRestartPending_ = false;
+        if (store_.settings().offline) WiFi.disconnect();
+        if (hotspotActive_) stopHotspot();
+        startHotspot();
+    }
     if (join_ == Join::Connecting) {
         stepJoin(now);
         return;
@@ -94,7 +98,7 @@ void Connectivity::join(const String& ssid, const String& password, const String
 
 void Connectivity::stepJoin(uint32_t now) {
     if (!joinStarted_) {
-        if (now - joinAt_ < kJoinDelayMs) return;
+        if (now - joinAt_ < kReplyDelayMs) return;
         if (scanRunning_) {
             // The radio cannot join while it scans. A scan takes a few seconds at most.
             const int count = WiFi.scanComplete();
@@ -163,6 +167,13 @@ const char* Connectivity::describeFailure() const {
 }
 
 void Connectivity::stepSavedNetwork(uint32_t now) {
+    if (store_.settings().offline) {
+        // The hotspot is the only way to the web page, so it stays. Nothing else uses the radio, so nothing disturbs it.
+        if (hotspotActive_ || hotspotRestartPending_ || now - lastAttemptAt_ < kRetryMs) return;
+        lastAttemptAt_ = now;
+        startHotspot();
+        return;
+    }
     if (online_) {
         const bool lingering =
             now - onlineChangedAt_ < kHotspotLingerMs || (join_ == Join::Connected && now - joinFinishedAt_ < kHotspotLingerMs);
@@ -240,6 +251,11 @@ void Connectivity::stopHotspot() {
     WiFi.softAPdisconnect(true);
     hotspotActive_ = false;
     Serial.println("Hotspot is off");
+}
+
+void Connectivity::restartHotspot() {
+    hotspotRestartPending_ = true;
+    hotspotRestartAt_ = millis();
 }
 
 void Connectivity::restartMdns() {

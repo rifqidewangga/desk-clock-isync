@@ -39,6 +39,7 @@ private:
     void postLogout();
     void getJoin();
     void postJoin();
+    void postOffline();
     void getNetworks();
     void postScan();
     void getBrightness();
@@ -47,6 +48,7 @@ private:
     void getStrip();
     void postStrip();
     void postStripPreview();
+    void postTime();
     void postInternetTime();
     void postSettings();
     void postFactoryReset();
@@ -66,6 +68,7 @@ private:
     bool readBody(JsonDocument& body);
     void sendJson(int code, const JsonDocument& body);
     void sendOk();
+    void sendTime();
     void sendError(int code, const String& message);
 
     ConfigStore& store_;

@@ -6,7 +6,8 @@
 #include "led_effects.h"
 
 struct Settings {
-    String ssid;
+    bool offline = false;  // used without Wi-Fi: only with its own hotspot
+    String ssid;           // empty before the setup, and when offline
     String wifiPassword;
     String hostname = "desk-clock";
     String adminPassword;
@@ -14,7 +15,7 @@ struct Settings {
     led_effects::Look strip;
     int utcOffset = 7 * 60;  // the time zone, in minutes ahead of UTC
 
-    bool configured() const { return !ssid.isEmpty(); }
+    bool configured() const { return offline || !ssid.isEmpty(); }
 };
 
 // Everything that survives a restart, kept as a small file in flash.
@@ -27,6 +28,8 @@ public:
 
     // Each returns false, and changes nothing, if it could not be saved.
     bool saveWifi(const String& ssid, const String& password, const String& adminPassword);
+    // For use without Wi-Fi. Forgets the network. An empty admin password keeps the old one.
+    bool saveOffline(const String& adminPassword);
     bool saveAdminPassword(const String& password);
     bool saveHostname(const String& hostname);
     bool saveBrightness(const brightness::Plan& plan);

@@ -33,6 +33,9 @@ bool isValidHostname(const String& name) {
                        [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
 }
 
+const char* const kWrongAdminPassword = "The admin password needs 8 to 63 letters, digits or symbols, without accents or emoji.";
+const char* const kWrongTime = "The time must be in the years 2026 to 2099.";
+
 const char* describe(Connectivity::Join state) {
     switch (state) {
         case Connectivity::Join::Connecting: return "connecting";
@@ -69,6 +72,7 @@ void WebUi::begin() {
     route("/api/join", HTTP_GET, &WebUi::getJoin);
 
     routeProtected("/api/join", HTTP_POST, &WebUi::postJoin);
+    routeProtected("/api/offline", HTTP_POST, &WebUi::postOffline);
     routeProtected("/api/networks", HTTP_GET, &WebUi::getNetworks);
     routeProtected("/api/networks/scan", HTTP_POST, &WebUi::postScan);
     routeProtected("/api/brightness", HTTP_GET, &WebUi::getBrightness);
@@ -77,6 +81,7 @@ void WebUi::begin() {
     routeProtected("/api/strip", HTTP_GET, &WebUi::getStrip);
     routeProtected("/api/strip", HTTP_POST, &WebUi::postStrip);
     routeProtected("/api/strip/preview", HTTP_POST, &WebUi::postStripPreview);
+    routeProtected("/api/time", HTTP_POST, &WebUi::postTime);
     routeProtected("/api/internet-time", HTTP_POST, &WebUi::postInternetTime);
     routeProtected("/api/settings", HTTP_POST, &WebUi::postSettings);
     routeProtected("/api/factory-reset", HTTP_POST, &WebUi::postFactoryReset);
@@ -239,7 +244,10 @@ void WebUi::getState() {
     const Settings& settings = store_.settings();
     const bool allowed = authorized();
     JsonDocument out;
-    out["mode"] = !settings.configured() ? "setup" : connectivity_.online() ? "online" : "recovery";
+    out["mode"] = !settings.configured()    ? "setup"
+                  : settings.offline        ? "offline"
+                  : connectivity_.online() ? "online"
+                                           : "recovery";
     out["authorized"] = allowed;
     out["hostname"] = settings.hostname;
     out["device"] = connectivity_.hotspotName();
@@ -287,11 +295,26 @@ void WebUi::postJoin() {
         return sendError(400, "A Wi-Fi password has at least 8 characters.");
     }
     const bool firstSetup = !store_.settings().configured();
-    if (firstSetup && !isValidPassphrase(adminPassword)) {
-        return sendError(400, "The admin password needs 8 to 63 letters, digits or symbols, without accents or emoji.");
-    }
+    if (firstSetup && !isValidPassphrase(adminPassword)) return sendError(400, kWrongAdminPassword);
     connectivity_.join(ssid, password, firstSetup ? adminPassword : String());
     sendOk();
+}
+
+void WebUi::postOffline() {
+    if (connectivity_.joinState() == Connectivity::Join::Connecting) return sendError(409, "Already connecting.");
+    JsonDocument body;
+    if (!readBody(body)) return;
+    const String adminPassword = body["adminPassword"] | "";
+    const bool hasTime = !body["utc"].isNull();
+    const uint32_t utc = body["utc"] | 0u;
+    // Check everything first, so a request is never half applied.
+    const bool firstSetup = !store_.settings().configured();
+    if (firstSetup && !isValidPassphrase(adminPassword)) return sendError(400, kWrongAdminPassword);
+    if (hasTime && !local_clock::canBeSet(utc)) return sendError(400, kWrongTime);
+    if (!store_.saveOffline(firstSetup ? adminPassword : String())) return sendError(500, "Could not save to flash.");
+    if (hasTime) local_clock::setTime(utc);
+    connectivity_.restartHotspot();
+    sendTime();
 }
 
 void WebUi::getNetworks() {
@@ -310,6 +333,16 @@ void WebUi::getNetworks() {
 void WebUi::postScan() {
     connectivity_.requestScan();
     sendOk();
+}
+
+void WebUi::postTime() {
+    if (!store_.settings().configured()) return sendError(403, "Finish the setup first.");
+    JsonDocument body;
+    if (!readBody(body)) return;
+    const uint32_t utc = body["utc"] | 0u;
+    if (!local_clock::canBeSet(utc)) return sendError(400, kWrongTime);
+    if (!local_clock::setTime(utc)) return sendError(500, "The clock chip did not take the new time.");
+    sendTime();
 }
 
 void WebUi::postInternetTime() {
@@ -336,9 +369,7 @@ void WebUi::postSettings() {
         return sendError(400, "The time zone goes from UTC-12 to UTC+14, in minutes and in steps of 15.");
     }
     if (hasPassword) {
-        if (!isValidPassphrase(newPassword)) {
-            return sendError(400, "The admin password needs 8 to 63 letters, digits or symbols, without accents or emoji.");
-        }
+        if (!isValidPassphrase(newPassword)) return sendError(400, kWrongAdminPassword);
         if (loginBlocked()) return sendError(429, "Too many wrong passwords. Wait 30 seconds and try again.");
         if (!passwordMatches(body["currentPassword"] | "")) return sendError(403, "The current password is wrong.");
     }
@@ -356,6 +387,8 @@ void WebUi::postSettings() {
         // Sign out every other browser, and keep this one signed in.
         sessions_.fill(Session{});
         startSession();
+        // The hotspot has the same password.
+        if (connectivity_.hotspotActive() && !connectivity_.online()) connectivity_.restartHotspot();
     }
     sendOk();
 }
@@ -477,6 +510,13 @@ void WebUi::sendJson(int code, const JsonDocument& body) {
     serializeJson(body, text);
     server_.sendHeader("Cache-Control", "no-store");
     server_.send(code, "application/json", text);
+}
+
+void WebUi::sendTime() {
+    JsonDocument out;
+    if (local_clock::known()) out["time"] = local_clock::isoText(local_clock::now());
+    out["kept"] = local_clock::chip() == local_clock::Chip::Working;
+    sendJson(200, out);
 }
 
 void WebUi::sendOk() {

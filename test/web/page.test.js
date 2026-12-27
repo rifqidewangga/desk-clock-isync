@@ -250,7 +250,7 @@ describe("web page", { concurrency: 6 }, () => {
 
     Object.assign(device, { time: null, clockChip: "not set", timeSync: "none", syncedAt: null });
     await screen.page.evaluate(() => refreshSettings());
-    assert.deepEqual((await about(screen)).slice(2), ["Not known yet", "Waiting for the internet to set it", "No answer yet"]);
+    assert.deepEqual((await about(screen)).slice(2), ["Not known yet", "Waiting for the time", "No answer yet"]);
     device.clockChip = "not found";
     await screen.page.evaluate(() => refreshSettings());
     assert.equal((await about(screen))[3], "Not found. Check its wires.");
@@ -292,6 +292,94 @@ describe("web page", { concurrency: 6 }, () => {
     await screen.click("#use-internet-time");
     await screen.untilText("#refused-result", "no refused internet time any more");
     await screen.until(() => document.querySelector("#refused").hidden);
+  });
+
+  const useWithoutWifi = (screen) => screen.click("[name=use][value=offline]");
+
+  pageTest("first setup without Wi-Fi", { mode: "setup", session: "", ssid: "", time: null, syncedAt: null, clockChip: "not set" }, async (screen, device) => {
+    await screen.see("#networks");
+    await useWithoutWifi(screen);
+    assert.equal(await screen.page.$eval("#networks", (node) => node.offsetParent), null, "no list of networks");
+    assert.equal(await screen.text("#connect"), "Finish");
+    assert.match(await screen.text("#use-note"), /own Wi-Fi network, DeskClock-BA77\. Join it with the admin password/);
+    await screen.fitsWidth();
+    await screen.fill("#admin-password", "adminpass1");
+    await screen.click("#connect");
+    await screen.see("#view-standalone");
+    assert.deepEqual([device.mode, device.adminPassword], ["offline", "adminpass1"]);
+    assert.ok(Math.abs(device.setTo - Date.now() / 1000) < 10, "the time of this computer, in UTC");
+    assert.match(await screen.text("#standalone-time"), new RegExp(`now says .*${device.time.slice(11, 16)}\\.$`));
+    assert.match(await screen.text("#standalone-device"), /DeskClock-BA77/);
+    await screen.fitsWidth();
+
+    // Back on the network of the device: no sign-in, and no question about Wi-Fi.
+    await screen.page.reload();
+    await screen.see("#view-brightness");
+    await screen.openSettings();
+    assert.match(await screen.text("#info"), /Not used/);
+    assert.doesNotMatch(await screen.text("#about"), /Internet time/);
+    assert.equal(await screen.count("#name-form:not([hidden])"), 0);
+    await screen.fitsWidth();
+
+    await screen.fill("#current-password", "adminpass1");
+    await screen.fill("#new-password", "adminpass2");
+    await screen.click("#password-form button");
+    await screen.untilText("#password-result", "Now join the Wi-Fi network");
+
+    // Wi-Fi after all.
+    await screen.click("#change-wifi");
+    await screen.untilCount("#networks button", 4);
+    assert.equal(await screen.count("#use-field:not([hidden])"), 0);
+    assert.equal(await screen.page.$eval("#admin-field", (node) => node.offsetParent), null, "it already has an admin password");
+    await screen.see("#wifi-cancel");
+    await screen.click("#networks button");
+    await screen.fill("#wifi-password", "wrongwrong");
+    await screen.click("#connect");
+    await screen.untilText("#wifi-error", "Check the Wi-Fi password");
+    assert.equal(device.mode, "offline", "nothing has changed");
+    await screen.fill("#wifi-password", "rightright");
+    await screen.click("#connect");
+    await screen.see("#view-joined");
+    assert.equal(device.mode, "online");
+  });
+
+  pageTest("giving up on Wi-Fi", { mode: "recovery" }, async (screen, device) => {
+    await screen.see("#view-wifi");
+    await useWithoutWifi(screen);
+    assert.equal(await screen.page.$eval("#admin-field", (node) => node.offsetParent), null, "the admin password stays");
+    assert.equal(await screen.text("#connect"), "Use without Wi-Fi");
+    await screen.fitsWidth();
+    await screen.click("[name=use][value=wifi]");
+    await screen.see("#networks");
+    await useWithoutWifi(screen);
+    await screen.click("#connect");
+    await screen.see("#view-standalone");
+    assert.deepEqual([device.mode, device.adminPassword], ["offline", "adminpass1"]);
+  });
+
+  pageTest("setting the time without Wi-Fi", { mode: "recovery", time: null, syncedAt: null, timeSync: "none", clockChip: "not set" }, async (screen, device) => {
+    await screen.see("#view-wifi");
+    await screen.click("[data-go=settings]");
+    await screen.untilText("#about", "Waiting for the time");
+    await screen.fill("#hostname", "barn-clock");
+    await screen.click("#set-time");
+    await screen.untilText("#time-result", "The clock now says");
+    assert.ok(Math.abs(device.setTo - Date.now() / 1000) < 10, "the time of this computer, in UTC");
+    assert.match(await screen.text("#time-result"), new RegExp(`${device.time.slice(11, 16)}\\.$`));
+    await screen.untilText("#about", "Working");
+    assert.equal(await screen.count("#time-result.bad, #set-time:disabled"), 0);
+    assert.equal(await screen.value("#hostname"), "barn-clock", "a name that is not saved yet stays");
+    await screen.fitsWidth();
+
+    device.clockChip = "not found";
+    await screen.click("#set-time");
+    await screen.untilText("#time-result", "the clock chip does not work, so the time is lost without power");
+    assert.equal(await screen.count("#time-result.bad"), 1);
+    await screen.fitsWidth();
+
+    device.saveError = "The clock chip did not take the new time.";
+    await screen.click("#set-time");
+    await screen.untilText("#time-result", "did not take the new time");
   });
 
   pageTest("choosing the time zone", {}, async (screen, device) => {

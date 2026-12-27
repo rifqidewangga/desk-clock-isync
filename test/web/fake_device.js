@@ -13,7 +13,7 @@ const NETWORKS = [
 ];
 
 class FakeDevice {
-  mode = "online";              // "setup", "online" or "recovery"
+  mode = "online";              // "setup", "online", "recovery" or "offline"
   adminPassword = "adminpass1";
   ssid = "Workshop";
   hostname = "desk-clock";
@@ -140,6 +140,16 @@ class FakeDevice {
       case "POST /api/strip/preview":
         this.stripPreviews.push(body);
         return ok();
+      case "POST /api/offline":
+        if (this.saveError) return refuse(500, this.saveError);
+        if (this.mode === "setup" && !(body.adminPassword.length >= 8)) return refuse(400, "The admin password needs 8 to 63 letters.");
+        if (this.mode === "setup") this.adminPassword = body.adminPassword;
+        this.mode = "offline";
+        this.ssid = this.session = "";
+        return reply(200, this.#setTime(body));
+      case "POST /api/time":
+        if (this.saveError) return refuse(500, this.saveError);
+        return reply(200, this.#setTime(body));
       case "POST /api/internet-time":
         if (this.timeSync !== "refused") return refuse(409, "There is no refused internet time any more.");
         if (this.saveError) return refuse(500, this.saveError);
@@ -162,6 +172,13 @@ class FakeDevice {
         return this.#restart();
     }
     refuse(404, "Not found.");
+  }
+
+  #setTime(body) {
+    this.setTo = body.utc;
+    this.time = new Date((body.utc + this.utcOffset * 60) * 1000).toISOString().slice(0, 19);
+    if (this.clockChip === "not set") this.clockChip = "ok";
+    return { time: this.time, kept: this.clockChip === "ok" };
   }
 
   #finishJoin({ ssid, password, adminPassword }) {

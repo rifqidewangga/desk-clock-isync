@@ -33,7 +33,9 @@ There is no way back after a bad update over Wi-Fi, except USB. Try a new versio
 - **Never wait in `setup()` or `loop()`**, not for Wi-Fi, an answer from the internet, or a scrolling text. Everything shares one loop, so
   waiting stops the clock and the web page. WiFiManager and NTPClient were removed for this reason: do not bring them back.
 - Never leave the radio in access point mode only. The first version did when the router was slow to start, and stayed offline until a
-  restart.
+  restart. Without Wi-Fi (`Settings::offline`) the hotspot stays on and no network is tried, but the mode is the same.
+- Wi-Fi is optional: everything has to work in the mode `offline` too, and the page must not need the internet.
+- The hotspot has the admin password. When that changes, call `Connectivity::restartHotspot()`.
 - The clock chip always holds UTC+7, whatever time zone the user has chosen. Changing that makes every clock 7 hours wrong, until its user
   presses "Use internet time". Outside `src/local_clock.cpp`, every time is local time in the chosen zone.
 - Use `local_clock`, not RTClib directly. RTClib returns a random time if the chip does not answer.

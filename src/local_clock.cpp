@@ -3,6 +3,7 @@
 #include <RTClib.h>
 #include <Wire.h>
 #include <coredecls.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "time_check.h"
@@ -22,7 +23,8 @@ uint32_t chipUtc = 0;
 uint32_t readAt = 0;
 
 bool syncArrived = false;
-bool internetTimeUsable = false;
+bool internetTimeHeld = false;  // the system clock runs on the last answer from the internet, also if it was refused
+bool systemTimeUsable = false;  // the system clock can replace the chip
 Sync syncState = Sync::None;
 uint32_t syncedAtUtc = 0;
 int32_t offsetSeconds = 0;
@@ -64,7 +66,7 @@ void setChip(uint32_t utc) {
 }
 
 void finishSync(const char* result) {
-    internetTimeUsable = true;
+    systemTimeUsable = true;
     syncState = Sync::Done;
     syncedAtUtc = utcNow();
     Serial.printf("Internet time %s: %s\n", result, isoText(now()).c_str());
@@ -74,6 +76,7 @@ void useInternetTime() {
     const uint32_t utc = uint32_t(time(nullptr));
     readChip();
     const auto verdict = time_check::judge(chipState == Chip::Working, chipUtc, utc);
+    internetTimeHeld = verdict != time_check::Verdict::Empty;
     switch (verdict) {
         case time_check::Verdict::Empty:
             Serial.println("Error: The time server did not give a time");
@@ -121,7 +124,34 @@ void loop() {
 
 void setUtcOffset(int minutes) { offsetSeconds = minutes * 60; }
 
-bool known() { return chipState == Chip::Working || internetTimeUsable; }
+bool setTime(uint32_t utc) {
+    readChip();
+    setChip(utc);
+    if (chipState == Chip::Working) {
+        if (utcNow() - utc > 2) {
+            Serial.println("Error: The clock chip did not take the new time");
+            return false;
+        }
+        Serial.printf("Time set by the user: %s\n", isoText(now()).c_str());
+        if (!internetTimeHeld) return true;
+        // Shows a mistake at once. But it does not correct the chip: without Wi-Fi, the system clock may have drifted for weeks.
+        if (time_check::judge(true, utc, uint32_t(time(nullptr))) == time_check::Verdict::Refused) {
+            syncState = Sync::Refused;
+        } else if (syncState == Sync::Refused) {
+            finishSync("agrees");
+        }
+        return true;
+    }
+    const timeval value = {time_t(utc), 0};
+    settimeofday(&value, nullptr);
+    internetTimeHeld = false;
+    systemTimeUsable = true;
+    if (syncState == Sync::Refused) syncState = Sync::None;
+    Serial.printf("Time set by the user, without a clock chip: %s\n", isoText(now()).c_str());
+    return true;
+}
+
+bool known() { return chipState == Chip::Working || systemTimeUsable; }
 
 uint32_t now() { return utcNow() + offsetSeconds; }
 

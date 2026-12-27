@@ -48,6 +48,9 @@ public:
     const std::vector<Network>& networks() const { return networks_; }
 
     void restartMdns();
+    // Opens the hotspot again as the settings say now, after the browser has received the reply: for a new admin password, or when the
+    // device is no longer going to use Wi-Fi.
+    void restartHotspot();
 
 private:
     void stepJoin(uint32_t now);
@@ -66,6 +69,8 @@ private:
     bool online_ = false;
     bool hotspotActive_ = false;
     bool hotspotSecured_ = false;
+    bool hotspotRestartPending_ = false;
+    uint32_t hotspotRestartAt_ = 0;
     uint32_t onlineChangedAt_ = 0;
     uint32_t lastAttemptAt_ = 0;
     bool attempted_ = false;

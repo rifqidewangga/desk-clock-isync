@@ -14,11 +14,12 @@ Coming from the version that used WiFiManager? Run `pio run -t erase` first. It 
 
 1. Join the Wi-Fi network `DeskClock-XXXX` with a phone or laptop (the full name scrolls over the display). The setup page opens by
    itself; if not, open http://192.168.77.1.
-2. Choose your network, enter its password, and choose an admin password for the page.
+2. Choose With Wi-Fi, your network and its password, and choose an admin password for the page.
 3. The page shows the new address. From then on the clock is at http://desk-clock.local. After every start, its IP address scrolls past
    once.
 
-Settings are saved only after the connection works. The setup hotspot is open until this is done, so do it soon after flashing.
+Is there no Wi-Fi? See [Without Wi-Fi](#without-wi-fi). Otherwise, settings are saved only after the connection works. The setup hotspot is
+open until this is done, so do it soon after flashing.
 
 ## Web page
 
@@ -36,10 +37,20 @@ Settings are saved only after the connection works. The setup hotspot is open un
 | Situation | What to do or expect |
 | --- | --- |
 | Another Wi-Fi network | Settings, Change Wi-Fi. If the new network does not work, the clock returns to the old one. |
-| Wi-Fi is gone, or the router starts slower than the clock | It keeps trying. After 2 minutes it also opens its hotspot, now protected by the admin password, so you can choose another network. |
+| Wi-Fi is gone, or the router starts slower than the clock | It keeps trying. After 2 minutes it also opens its hotspot, now protected by the admin password, so you can choose another network, or use it without Wi-Fi. |
 | Admin password lost, or start again | Unplug the clock and plug it in again. Within 5 seconds, press the FLASH button on the board and hold it for 5 seconds. This erases all settings. |
 
 The time never depends on Wi-Fi: the clock chip keeps it.
+
+## Without Wi-Fi
+
+Wi-Fi is optional. In the setup, choose Without Wi-Fi and an admin password. The time then comes from the phone, and the clock chip keeps
+it, also without power. For a device that already uses Wi-Fi, the same choice is in Settings, Change Wi-Fi. It then forgets the network.
+
+- The clock has its own Wi-Fi network `DeskClock-XXXX` all the time. The password is the admin password. Join it and open
+  http://192.168.77.1 to change something. If the phone says that there is no internet, stay connected.
+- The clock chip drifts by about a minute a year. To correct it, open Settings and press Use this phone's time.
+- To use Wi-Fi after all, open Settings and press Connect to Wi-Fi.
 
 ## Update over Wi-Fi
 
@@ -57,7 +68,7 @@ over USB.
 - The internet corrects the clock chip at every start and then every hour, if they differ by 5 seconds or more.
 - A difference of 5 minutes or more is refused, because the internet can be wrong too. Settings then shows both times, and
   a button to use the internet time.
-- If the chip has lost its time (empty battery), the display shows `--:--` until the internet has given it.
+- If the chip has lost its time (empty battery), the display shows `--:--` until the internet has given it, or you have set it.
 - Settings has the time zone, as the difference from UTC. It starts as UTC+7. Summer time is not automatic.
 
 ## Wiring
